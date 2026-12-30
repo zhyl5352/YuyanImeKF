@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:id="@+id/flower_type_strikethrough"
+        android:title="删̶除̶线̶"/>
+    <item android:id="@+id/flower_type_slash_strikethrough"
+        android:title="斜̸̸删̸̸除̸̸"/>
+    <item android:id="@+id/flower_type_underline"
+        android:title="下̠划̠线̠"/>
+    <item android:id="@+id/flower_type_mars"
+        android:title="焱暒妏"/>
+    <item android:id="@+id/flower_type_disabled"
+        android:title="关闭"/>
+</menu>

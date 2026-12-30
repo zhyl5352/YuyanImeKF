@@ -1,0 +1,150 @@
+plugins {
+    id 'com.android.application'
+    id 'kotlin-android'
+}
+
+android {
+    compileSdk 36
+    namespace 'com.yuyan'
+    defaultConfig {
+        applicationId "com.kuangru52"
+        minSdk 23
+        targetSdk 36
+        versionCode Integer.valueOf(versionCodeDate())
+        versionName "K127"
+
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+        ndk {
+            abiFilters 'arm64-v8a'
+        }
+
+        externalNativeBuild {
+            cmake {
+                cppFlags "-std=c++17"
+                arguments "-DANDROID_STL=c++_shared"
+            }
+        }
+
+        lintOptions {
+            abortOnError false
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path file("src/main/jni/CMakeLists.txt")
+            version "3.22.1"
+        }
+    }
+
+    aaptOptions {
+        noCompress 'onnx', 'model'
+    }
+    
+    packaging {
+        jniLibs {
+            useLegacyPackaging false
+        }
+    }
+
+    signingConfigs {
+        release {
+            def keystorePropertiesFile = rootProject.file("keystore/keystore.properties")
+            def keystoreProperties = new Properties()
+            if (keystorePropertiesFile.exists()) {
+                keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
+            }
+            def keystoreFilePath = System.getenv("RELEASE_STORE_FILE") ?: keystoreProperties.getProperty('storeFile')
+            def keystorePassword = System.getenv("RELEASE_STORE_PASSWORD") ?: keystoreProperties.getProperty('storePassword')
+            def keyAliasName = System.getenv("RELEASE_KEY_ALIAS") ?: keystoreProperties.getProperty('keyAlias')
+            def keyPasswordValue = System.getenv("RELEASE_KEY_PASSWORD") ?: keystoreProperties.getProperty('keyPassword')
+            if (keystoreFilePath) {
+                def keystoreFile = rootProject.file(keystoreFilePath)
+                if (keystoreFile.exists() && keystorePassword && keyAliasName && keyPasswordValue) {
+                    storeFile keystoreFile
+                    storePassword keystorePassword
+                    keyAlias keyAliasName
+                    keyPassword keyPasswordValue
+                    v1SigningEnabled true
+                    v2SigningEnabled true
+                }
+            }
+        }
+    }
+
+    //多渠道打包
+    flavorDimensions = ["default"]
+    productFlavors {
+        offline {
+            dimension "default"
+        }
+    }
+
+    buildTypes {
+        release {
+            // 混淆
+            minifyEnabled true
+            shrinkResources true
+            applicationIdSuffix  ".yuyank"
+            resValue "string", "app_name", "语燕输入法K"
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard.cfg'
+            if (signingConfigs.release.storeFile != null) {
+                signingConfig signingConfigs.release
+            }
+        }
+
+        debug {
+            applicationIdSuffix ".yuyankt"
+            resValue "string", "app_name", "语燕输入法Kt"
+            // 性能对照用：-PperfProbe 编出来的仍是 debug 变体（debug 签名、可直接装），
+            // 但关掉 debuggable，让 ART 走和正式包一样的编译/优化档位，用来判断"卡"是不是 debug 模式导致的
+            if (project.hasProperty("perfProbe")) {
+                debuggable false
+            }
+            // -PperfFull：和正式包同档位（R8 压缩 + 资源裁剪 + 非 debuggable），但仍用 debug 签名，能直接装
+            if (project.hasProperty("perfFull")) {
+                minifyEnabled true
+                shrinkResources true
+                debuggable false
+                proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard.cfg'
+            }
+            if (signingConfigs.release.storeFile != null) {
+                signingConfig signingConfigs.release
+            }
+        }
+
+    }
+    //    第三方库使用java1.8
+    compileOptions {
+        sourceCompatibility 17
+        targetCompatibility 17
+    }
+    kotlinOptions {
+        jvmTarget = '17'
+    }
+    android.applicationVariants.configureEach { variant ->
+        variant.outputs.configureEach {
+            outputFileName = "YuyanImeK-K${getKVersionCode()}_${versionCodeDate()}_${variant.buildType.name}.apk"
+        }
+    }
+}
+
+static def getKVersionCode() {
+    return 127 // K版当前版本号: K127
+}
+
+static def versionCodeDate() {
+    return new Date().format("yyyyMMddHH", TimeZone.getTimeZone("GMT+8"))
+}
+
+static def versionNameDate() {
+    return new Date().format("yyyyMMdd.HH", TimeZone.getTimeZone("GMT+8")) + " (K" + getKVersionCode() + ")"
+}
+
+dependencies {
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+    implementation project(':imesdk')
+}
+
+
+

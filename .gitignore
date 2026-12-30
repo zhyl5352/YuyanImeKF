@@ -1,0 +1,25 @@
+*.iml
+.gradle/
+local.properties
+.DS_Store
+/build/
+!imesdk/src/main/assets/rime/build/
+captures/
+.externalNativeBuild
+.idea/
+*.jks
+keystore/keystore.properties
+/.kotlin
+*.log
+.cxx/
+
+# Output binaries & release artifacts
+/app/offline/
+*.apk
+*.aab
+*.dm
+output-metadata.json
+
+# 本地一次性生成脚本，不入库
+/tools/pinyin14/
+
