@@ -327,12 +327,6 @@
     <string name="import_font_title">导入字体</string>
     <string name="function_key_english_title">功能按键英文显示</string>
     <string name="function_key_english_summary">将符号、发送、重输、返回、分词等按键替换为英文，匹配英文字体</string>
-
-    <string name="voice_input_trigger_mode_title">语音键盘触发方式</string>
-    <string name="voice_input_trigger_hold_to_talk">按住说话，松开结束</string>
-    <string name="voice_input_trigger_click_to_toggle">点击说话，再点结束</string>
-    <string name="voice_input_trigger_hold_short">按住说话</string>
-    <string name="voice_input_trigger_click_short">点击说话</string>
     <string name="user_dict_candidate_delete_title">删除用户词</string>
     <string name="user_dict_candidate_delete_message">确定删除“%1$s”吗？删除后该词将不再被自动联想。</string>
         <string name="user_dict_candidate_not_deletable">系统词库或导入词库中的词无法删除</string>

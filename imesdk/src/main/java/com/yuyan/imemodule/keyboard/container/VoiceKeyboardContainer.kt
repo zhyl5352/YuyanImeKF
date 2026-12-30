@@ -37,15 +37,27 @@ class VoiceKeyboardContainer(context: Context, inputView: InputView) : BaseConta
     /** 对外暴露面板自身聆听态，供顶层工具栏麦克风图标判断变红 / 呼吸动画 */
     fun isVoiceListening(): Boolean = isVoiceActive
 
-    /** 供顶层工具栏麦克风调用：复用面板自身识别器切换开始 / 停止，行为与面板「按住说话」按钮一致 */
-    fun toggleVoiceRecognition() {
-        if (isVoiceActive) {
-            updateVoiceActive(false)
-            DevicesUtils.tryVibrate(this@VoiceKeyboardContainer, isRelease = true)
-            com.yuyan.imemodule.utils.VoicePromptTone.playStop()
-            voiceHandler.finishRecognition()
+    /** 正在等待录音权限授权的“按住说话”启动请求；松手时置 false，授权回调据此决定是否还启动 */
+    private var voiceStartPending = false
+
+    /** 供语音入口（功能菜单 / 工具栏麦克风）按住说话调用：开始识别 */
+    fun startVoiceRecognitionByHold() {
+        if (isVoiceActive) return
+        checkAndStartVoice()
+    }
+
+    /** 供语音入口松手 / 取消调用：结束识别；[abandon] 为 true 时丢弃本次识别结果不上屏 */
+    fun stopVoiceRecognitionByHold(abandon: Boolean = false) {
+        voiceStartPending = false
+        if (!isVoiceActive) return
+        updateVoiceActive(false)
+        DevicesUtils.tryVibrate(this@VoiceKeyboardContainer, isRelease = true)
+        com.yuyan.imemodule.utils.VoicePromptTone.playStop()
+        if (abandon) {
+            voiceHandler.abandonSession()
+            voiceHandler.stopRecognition()
         } else {
-            checkAndStartVoice()
+            voiceHandler.finishRecognition()
         }
     }
 
@@ -108,7 +120,6 @@ class VoiceKeyboardContainer(context: Context, inputView: InputView) : BaseConta
                     keyPressHighlightColor = androidx.compose.ui.graphics.Color(theme.keyPressHighlightColor),
                     fontFamily = fontFamily,
                     isDarkTheme = theme.isDark,
-                    triggerMode = com.yuyan.imemodule.prefs.AppPrefs.getInstance().keyboardSetting.voiceInputTriggerMode.getValue(),
                     bottomActive = isVoiceActive || voiceState == RecognitionState.LISTENING || voiceState == RecognitionState.PROCESSING,
                     recognitionState = voiceState,
                     amplitude = voiceAmplitude,
@@ -138,17 +149,10 @@ class VoiceKeyboardContainer(context: Context, inputView: InputView) : BaseConta
                         inputView.imeService.sendEnterKeyEvent()
                     },
                     onStartVoice = {
-                        if (!isVoiceActive) {
-                            checkAndStartVoice()
-                        }
+                        startVoiceRecognitionByHold()
                     },
                     onStopVoice = {
-                        if (isVoiceActive) {
-                            updateVoiceActive(false)
-                            DevicesUtils.tryVibrate(this@VoiceKeyboardContainer, isRelease = true)
-                            com.yuyan.imemodule.utils.VoicePromptTone.playStop()
-                            voiceHandler.finishRecognition()
-                        }
+                        stopVoiceRecognitionByHold(abandon = false)
                     },
                     onCursorMove = { direction ->
                         inputView.imeService.moveCursorSafely(direction)
@@ -166,25 +170,29 @@ class VoiceKeyboardContainer(context: Context, inputView: InputView) : BaseConta
         }
         val permission = Permission.RECORD_AUDIO
         if (XXPermissions.isGranted(context, permission)) {
+            voiceStartPending = false
             updateVoiceActive(true)
             DevicesUtils.tryVibrate(this@VoiceKeyboardContainer, isRelease = false)
             com.yuyan.imemodule.utils.VoicePromptTone.playStart()
             voiceHandler.startRecognition()
         } else {
+            voiceStartPending = true
             Toast.makeText(context, "语音输入需要麦克风权限，请允许录音权限", Toast.LENGTH_LONG).show()
             XXPermissions.with(context)
                 .permission(permission)
                 .request(object : OnPermissionCallback {
                     override fun onGranted(permissions: MutableList<String>, allGranted: Boolean) {
-                        if (allGranted) {
-                            updateVoiceActive(true)
-                            DevicesUtils.tryVibrate(this@VoiceKeyboardContainer, isRelease = false)
-                            com.yuyan.imemodule.utils.VoicePromptTone.playStart()
-                            voiceHandler.startRecognition()
-                        }
+                        // 授权完成前已松手（或已取消）：不再启动，避免“松手后还在听”
+                        if (!allGranted || !voiceStartPending) return
+                        voiceStartPending = false
+                        updateVoiceActive(true)
+                        DevicesUtils.tryVibrate(this@VoiceKeyboardContainer, isRelease = false)
+                        com.yuyan.imemodule.utils.VoicePromptTone.playStart()
+                        voiceHandler.startRecognition()
                     }
 
                     override fun onDenied(permissions: MutableList<String>, doNotAskAgain: Boolean) {
+                        voiceStartPending = false
                         Toast.makeText(context, "未获取麦克风权限，请在系统设置中允许录音权限", Toast.LENGTH_SHORT).show()
                         XXPermissions.startPermissionActivity(context, permissions)
                     }
@@ -205,6 +213,7 @@ class VoiceKeyboardContainer(context: Context, inputView: InputView) : BaseConta
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
+        voiceStartPending = false
         updateVoiceActive(false)
         voiceHandler.abandonSession()
         voiceHandler.stopRecognition()

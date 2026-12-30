@@ -19,6 +19,9 @@ import com.yuyan.imemodule.data.theme.ThemeManager
 import com.yuyan.imemodule.database.DataBaseKT
 import com.yuyan.imemodule.entity.SkbFunItem
 import com.yuyan.imemodule.keyboard.KeyboardManager
+import com.yuyan.imemodule.keyboard.onVoiceHoldTouchEvent
+import com.yuyan.imemodule.keyboard.onVoiceMenuHoldEnd
+import com.yuyan.imemodule.keyboard.onVoiceMenuHoldStart
 import com.yuyan.imemodule.manager.InputModeSwitcher
 import com.yuyan.imemodule.prefs.AppPrefs
 import com.yuyan.imemodule.prefs.InputFeedbacks
@@ -46,6 +49,13 @@ class MenuAdapter (context: Context?, val data: MutableList<SkbFunItem>) : Recyc
     }
 
     var dragOverListener: DragOverListener? = null
+
+    /**
+     * 功能菜单里的“语音输入”项是否使用“按住说话、松手结束”。
+     * 仅功能菜单（SettingsContainer 的功能菜单适配器）置 true；
+     * 键盘选择面板里的“语音”是切换键盘，不走按住说话逻辑。
+     */
+    var voiceHoldToTalk: Boolean = false
     init {
         val theme = ThemeManager.activeTheme
         textColor = theme.keyTextColor
@@ -88,6 +98,7 @@ class MenuAdapter (context: Context?, val data: MutableList<SkbFunItem>) : Recyc
         holder.entranceIconImageView?.getDrawable()?.setTint(color)
         if (dragOverListener != null) {
             holder.entranceOption?.visibility = View.VISIBLE
+            holder.itemView.setOnTouchListener(null)
             if(com.yuyan.imemodule.manager.SkbMenuOrderManager.isInBarMenu(item.skbMenuMode)){
                 holder.entranceOption?.setImageResource(R.drawable.ic_menu_minus)
             } else {
@@ -109,9 +120,27 @@ class MenuAdapter (context: Context?, val data: MutableList<SkbFunItem>) : Recyc
             holder.itemView.setOnClickListener(null)
         } else {
             holder.entranceOption?.visibility = View.GONE
-            if (mOnItemClickListener != null) {
-                holder.itemView.setOnClickListener { v: View? ->
-                    mOnItemClickListener!!.onItemClick(this, v, position)
+            if (voiceHoldToTalk && item.skbMenuMode == SkbMenuMode.VoiceInput) {
+                // 语音输入入口：按住说话、松手结束（不走点击 toggle）
+                holder.itemView.setOnClickListener(null)
+                holder.itemView.setOnTouchListener { _, event ->
+                    val inputView = KeyboardManager.instance.currentContainer?.inputView
+                    if (inputView == null) {
+                        false
+                    } else {
+                        onVoiceHoldTouchEvent(
+                            event,
+                            onStart = { onVoiceMenuHoldStart(inputView) },
+                            onEnd = { abandon -> onVoiceMenuHoldEnd(inputView, abandon) }
+                        )
+                    }
+                }
+            } else {
+                holder.itemView.setOnTouchListener(null)
+                if (mOnItemClickListener != null) {
+                    holder.itemView.setOnClickListener { v: View? ->
+                        mOnItemClickListener!!.onItemClick(this, v, position)
+                    }
                 }
             }
             if (mOnItemLongClickListener != null) {

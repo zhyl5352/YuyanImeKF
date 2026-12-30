@@ -135,6 +135,7 @@ class SettingsContainer(context: Context, inputView: InputView) : BaseContainer(
         }
 
         adapter = MenuAdapter(context, funItems)
+        adapter?.voiceHoldToTalk = true
         adapter?.setOnItemClickLitener { _: RecyclerView.Adapter<*>?, _: View?, position: Int ->
             inputView.onSettingsMenuClick(funItems[position].skbMenuMode)
         }

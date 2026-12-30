@@ -346,6 +346,10 @@ class ImeService : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
     var isSpaceVoiceActive = false
         private set
 
+    /** 正在等待录音权限授权的“按住说话”启动请求；松手时置 false，授权回调据此决定是否还启动 */
+    @Volatile
+    private var spaceVoiceStartPending = false
+
     private val spaceVoiceRecognitionHandlerLazy = lazy {
         VoiceRecognitionHandler(
             context = this,
@@ -392,27 +396,31 @@ class ImeService : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         InputDispatcher.reset()
         (mInputView as? InputView)?.resetToIdleState()
         if (com.hjq.permissions.XXPermissions.isGranted(this, permission)) {
+            spaceVoiceStartPending = false
             isSpaceVoiceActive = true
             com.yuyan.imemodule.utils.DevicesUtils.tryVibrate(mInputView as? View, isRelease = false)
             com.yuyan.imemodule.utils.VoicePromptTone.playStart()
             spaceVoiceRecognitionHandler.startRecognition()
             (mInputView as? InputView)?.updateCandidateBar()
         } else {
+            spaceVoiceStartPending = true
             android.widget.Toast.makeText(this@ImeService, "语音输入需要麦克风权限，请允许录音权限", android.widget.Toast.LENGTH_LONG).show()
             com.hjq.permissions.XXPermissions.with(this)
                 .permission(permission)
                 .request(object : com.hjq.permissions.OnPermissionCallback {
                     override fun onGranted(permissions: MutableList<String>, allGranted: Boolean) {
-                        if (allGranted) {
-                            isSpaceVoiceActive = true
-                            com.yuyan.imemodule.utils.DevicesUtils.tryVibrate(mInputView as? View, isRelease = false)
-                            com.yuyan.imemodule.utils.VoicePromptTone.playStart()
-                            spaceVoiceRecognitionHandler.startRecognition()
-                            (mInputView as? InputView)?.updateCandidateBar()
-                        }
+                        // 授权完成前已松手（或已取消）：不再启动，避免“松手后还在听”
+                        if (!allGranted || !spaceVoiceStartPending) return
+                        spaceVoiceStartPending = false
+                        isSpaceVoiceActive = true
+                        com.yuyan.imemodule.utils.DevicesUtils.tryVibrate(mInputView as? View, isRelease = false)
+                        com.yuyan.imemodule.utils.VoicePromptTone.playStart()
+                        spaceVoiceRecognitionHandler.startRecognition()
+                        (mInputView as? InputView)?.updateCandidateBar()
                     }
 
                     override fun onDenied(permissions: MutableList<String>, doNotAskAgain: Boolean) {
+                        spaceVoiceStartPending = false
                         android.widget.Toast.makeText(this@ImeService, "未获取麦克风权限，请在系统设置中允许录音权限", android.widget.Toast.LENGTH_SHORT).show()
                         com.hjq.permissions.XXPermissions.startPermissionActivity(this@ImeService, permissions)
                     }
@@ -421,6 +429,7 @@ class ImeService : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
     }
 
     fun stopSpaceVoiceRecognition(abandon: Boolean = false) {
+        spaceVoiceStartPending = false
         if (isSpaceVoiceActive) {
             isSpaceVoiceActive = false
             com.yuyan.imemodule.utils.DevicesUtils.tryVibrate(mInputView as? View, isRelease = true)

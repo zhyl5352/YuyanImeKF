@@ -760,10 +760,8 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
     }
 
     private fun getAutoKeyboardBottomPaddingDp(): Int {
-        val env = EnvironmentSingleton.instance
-        val fullDisplayEnable = appPrefs.internal.fullDisplayKeyboardEnable.getValue()
-        val hasSystemBottomBar = env.systemNavbarWindowsBottom > 0
-        return if (hasSystemBottomBar || fullDisplayEnable) 0 else 12
+        // 普通键盘未开全面屏优化时，底部不再额外保留 12dp 安全边距（键盘下方空白过高）
+        return 0
     }
 
     /**

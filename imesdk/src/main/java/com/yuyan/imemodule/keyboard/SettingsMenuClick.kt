@@ -46,21 +46,8 @@ fun onSettingsMenuClick(inputView: InputView, skbMenuMode: SkbMenuMode) {
             }
         }
         SkbMenuMode.VoiceInput -> {
-            val voicePanel = KeyboardManager.instance.currentContainer as? com.yuyan.imemodule.keyboard.container.VoiceKeyboardContainer
-            if (voicePanel != null) {
-                // 语音面板内点击工具栏麦克风：复用面板自身识别器开始 / 停止，聆听态由面板驱动工具栏图标变红与呼吸
-                voicePanel.toggleVoiceRecognition()
-            } else {
-                val isSettings = KeyboardManager.instance.currentContainer is SettingsContainer
-                if (isSettings) {
-                    KeyboardManager.instance.switchKeyboardToMain()
-                }
-                if (inputView.imeService.isSpaceVoiceActive) {
-                    inputView.imeService.stopSpaceVoiceRecognition()
-                } else {
-                    inputView.imeService.startSpaceVoiceRecognition()
-                }
-            }
+            // 语音入口（功能菜单项 / 候选栏工具栏麦克风）已改为“按住说话、松手结束”，
+            // 由 [onVoiceMenuHoldStart] / [onVoiceMenuHoldEnd] 驱动，不再走点击 toggle
         }
         SkbMenuMode.KeyboardHeight -> {
             KeyboardManager.instance.switchKeyboard()
@@ -213,4 +200,64 @@ fun onSettingsMenuClick(inputView: InputView, skbMenuMode: SkbMenuMode) {
         }
         else ->{}
     }
+}
+
+/**
+ * 语音入口（功能菜单项 / 候选栏工具栏麦克风）按下：开始语音识别。
+ * 与松手时的 [onVoiceMenuHoldEnd] 配对，实现“按住说话、松手结束”。
+ *
+ * 注意：功能菜单里按住时不在按下瞬间切回主键盘（切键盘会移除菜单条目视图、收不到松手事件），
+ * 松手结束识别后再切回主键盘。
+ */
+fun onVoiceMenuHoldStart(inputView: InputView) {
+    val voicePanel = KeyboardManager.instance.currentContainer as? com.yuyan.imemodule.keyboard.container.VoiceKeyboardContainer
+    if (voicePanel != null) {
+        voicePanel.startVoiceRecognitionByHold()
+        return
+    }
+    inputView.imeService.startSpaceVoiceRecognition()
+}
+
+/**
+ * 语音入口松手 / 取消：结束识别。
+ * @param abandon 为 true（手势被取消、滑出等）时丢弃本次识别结果不上屏
+ */
+fun onVoiceMenuHoldEnd(inputView: InputView, abandon: Boolean = false) {
+    val voicePanel = KeyboardManager.instance.currentContainer as? com.yuyan.imemodule.keyboard.container.VoiceKeyboardContainer
+    if (voicePanel != null) {
+        voicePanel.stopVoiceRecognitionByHold(abandon)
+        return
+    }
+    // 在功能菜单里松手：先切回主键盘，再结束识别，保证识别结果在主界面上屏
+    if (!abandon && KeyboardManager.instance.currentContainer is SettingsContainer) {
+        KeyboardManager.instance.switchKeyboardToMain()
+    }
+    inputView.imeService.stopSpaceVoiceRecognition(abandon = abandon)
+}
+
+/**
+ * 语音入口统一的“按住说话”触摸处理：
+ * 按下 → [onStart]；抬起 → [onEnd] 且 abandon=false；被取消（滑动 / 手势打断）→ [onEnd] 且 abandon=true。
+ */
+fun onVoiceHoldTouchEvent(
+    event: android.view.MotionEvent,
+    onStart: () -> Unit,
+    onEnd: (abandon: Boolean) -> Unit
+): Boolean {
+    when (event.actionMasked) {
+        android.view.MotionEvent.ACTION_DOWN -> {
+            onStart()
+            return true
+        }
+        android.view.MotionEvent.ACTION_UP -> {
+            onEnd(false)
+            return true
+        }
+        android.view.MotionEvent.ACTION_CANCEL -> {
+            onEnd(true)
+            return true
+        }
+    }
+    // 其余事件（MOVE 等）也消费掉，保证按住期间松手事件仍回到条目本身
+    return true
 }

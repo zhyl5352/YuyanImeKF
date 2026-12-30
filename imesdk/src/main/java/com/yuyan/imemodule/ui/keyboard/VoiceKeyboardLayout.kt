@@ -79,7 +79,6 @@ fun VoiceKeyboardLayout(
     leftActive: Boolean = false,
     rightActive: Boolean = false,
     recognitionState: RecognitionState = RecognitionState.IDLE,
-    triggerMode: com.yuyan.imemodule.prefs.behavior.VoiceInputTriggerMode = com.yuyan.imemodule.prefs.behavior.VoiceInputTriggerMode.HOLD_TO_TALK,
     recognizedText: String = "",
     amplitude: Float = 0f,
     spectrum: FloatArray = FloatArray(16),
@@ -252,14 +251,9 @@ fun VoiceKeyboardLayout(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 下矩形框（2号框）：核心语音交互按键
-            val isClickToggle = triggerMode == com.yuyan.imemodule.prefs.behavior.VoiceInputTriggerMode.CLICK_TO_TOGGLE
+            // 下矩形框（2号框）：核心语音交互按键（固定为按住说话、松开结束）
             val voiceBtnBg = if (isRecordingActive) activePressedBgColor else normalAccentBgColor
-            val rawBtnText = if (isRecordingActive) {
-                if (isClickToggle) "点 击 结 束" else "松 开 结 束"
-            } else {
-                if (isClickToggle) "点 击 说 话" else "按 住 说 话"
-            }
+            val rawBtnText = if (isRecordingActive) "松 开 结 束" else "按 住 说 话"
             val voiceBtnText = com.yuyan.imemodule.entity.keyboard.convertFunctionKeyToEnglish(rawBtnText)
 
             Box(
@@ -268,26 +262,18 @@ fun VoiceKeyboardLayout(
                     .fillMaxHeight()
                     .clip(RoundedCornerShape(32.dp))
                     .background(voiceBtnBg)
-                    .then(
-                        if (isClickToggle) {
-                            Modifier.clickable {
-                                isVoicePressed = !isVoicePressed
-                            }
-                        } else {
-                            Modifier.pointerInput(Unit) {
-                                awaitEachGesture {
-                                    awaitFirstDown(requireUnconsumed = false)
-                                    isVoicePressed = true
-                                    do {
-                                        val event = awaitPointerEvent()
-                                        val up = event.changes.all { !it.pressed }
-                                        if (up) break
-                                    } while (true)
-                                    isVoicePressed = false
-                                }
-                            }
+                    .pointerInput(Unit) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false)
+                            isVoicePressed = true
+                            do {
+                                val event = awaitPointerEvent()
+                                val up = event.changes.all { !it.pressed }
+                                if (up) break
+                            } while (true)
+                            isVoicePressed = false
                         }
-                    ),
+                    },
                 contentAlignment = Alignment.Center
             ) {
                 Text(

@@ -22,6 +22,9 @@ import com.yuyan.imemodule.prefs.behavior.SkbMenuMode
 import com.yuyan.imemodule.prefs.behavior.SymbolMode
 import com.yuyan.imemodule.singleton.EnvironmentSingleton
 import com.yuyan.imemodule.keyboard.KeyboardManager
+import com.yuyan.imemodule.keyboard.onVoiceHoldTouchEvent
+import com.yuyan.imemodule.keyboard.onVoiceMenuHoldEnd
+import com.yuyan.imemodule.keyboard.onVoiceMenuHoldStart
 import com.yuyan.imemodule.keyboard.container.ClipBoardContainer
 import com.yuyan.imemodule.keyboard.container.SymbolContainer
 import com.yuyan.imemodule.keyboard.container.VoiceKeyboardContainer
@@ -122,6 +125,7 @@ class CandidatesMenuAdapter(context: Context?) : RecyclerView.Adapter<Candidates
         val showEditBadge = isCustomToolbarMode || barEditMode
 
         if (showEditBadge) {
+            holder.itemView.setOnTouchListener(null)
             holder.deleteBadge?.visibility = View.VISIBLE
             val badgeBg = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
@@ -140,12 +144,30 @@ class CandidatesMenuAdapter(context: Context?) : RecyclerView.Adapter<Candidates
             }
         } else {
             holder.deleteBadge?.visibility = View.GONE
-            if (mOnItemClickListener != null) {
-                holder.itemView.setOnClickListener { v: View? ->
-                    mOnItemClickListener!!.onItemClick(this@CandidatesMenuAdapter, v, position)
+            if (item.skbMenuMode == SkbMenuMode.VoiceInput) {
+                // 工具栏麦克风：按住说话、松手结束（与功能菜单里的语音入口保持一致）
+                holder.itemView.setOnClickListener(null)
+                holder.itemView.setOnTouchListener { _, event ->
+                    val inputView = KeyboardManager.instance.currentContainer?.inputView
+                    if (inputView == null) {
+                        false
+                    } else {
+                        onVoiceHoldTouchEvent(
+                            event,
+                            onStart = { onVoiceMenuHoldStart(inputView) },
+                            onEnd = { abandon -> onVoiceMenuHoldEnd(inputView, abandon) }
+                        )
+                    }
                 }
             } else {
-                holder.itemView.setOnClickListener(null)
+                holder.itemView.setOnTouchListener(null)
+                if (mOnItemClickListener != null) {
+                    holder.itemView.setOnClickListener { v: View? ->
+                        mOnItemClickListener!!.onItemClick(this@CandidatesMenuAdapter, v, position)
+                    }
+                } else {
+                    holder.itemView.setOnClickListener(null)
+                }
             }
         }
 
