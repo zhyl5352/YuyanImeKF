@@ -40,6 +40,13 @@ class Launcher {
             val dictPath = CustomConstant.RIME_DICT_PATH
             val dictTableFile = File(dictPath, "build/pinyin.table.bin")
             val dataDictVersion = AppPrefs.getInstance().internal.dataDictVersion.getValue()
+            // 清理旧版 14 键现场部署残留的 schema / prism：它们会让 librime 全量部署重编共享词库，
+            // 是「切一次 14 键再返回，9宫/全键盘映射错乱」的根因，必须彻底清除。
+            listOf(
+                "$dictPath/pinyin_14key.schema.yaml",
+                "$dictPath/build/pinyin_14key.schema.yaml",
+                "$dictPath/build/pinyin_14key.prism.bin"
+            ).forEach { runCatching { File(it).delete() } }
             if (!dictTableFile.exists() || dataDictVersion < CustomConstant.CURRENT_RIME_DICT_DATA_VERSIOM) {
                 // 冷热码表分离：初次解压排除 stroke.prism.bin (11MB) 与 stroke.table.bin (1.45MB)
                 copyFileOrDir(context, "rime", "", dictPath, true) { fileName ->
@@ -85,6 +92,8 @@ class Launcher {
     fun ensureSchemeCopied(schema: String) {
         // 格道17 / 首道双拼：只有几十 KB 的 prism 和一份编译态方案配置，跟着方案一起懒拷贝，
         // 老用户升级上来不必重放 66MB 主词库
+        // 14 键拼音不再需要独立 schema / prism：它归一到健康全拼方案 pinyin，
+        // 由 Kotlin 层解码成全拼后重放，故不往用户目录写 pinyin_14key.schema.yaml。
         if (schema == CustomConstant.SCHEMA_ZH_DOUBLE_GEADAO ||
             schema == CustomConstant.SCHEMA_ZH_DOUBLE_SHOUDAO
         ) {

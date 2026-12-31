@@ -164,8 +164,11 @@ class VoiceKeyboardContainer(context: Context, inputView: InputView) : BaseConta
     }
 
     private fun checkAndStartVoice() {
-        if (!com.yuyan.imemodule.speech.TinyAsrModelManager(context).isReady()) {
-            inputView.showTransientTip("TinyASR 模型未就绪")
+        val tinyManager = com.yuyan.imemodule.speech.TinyAsrModelManager(context)
+        if (!tinyManager.isReady()) {
+            // App 启动已在后台释放内置模型；此处补触发兜底（幂等），提示稍后重试
+            Thread { tinyManager.ensureAssetsInstalled() }.start()
+            inputView.showTransientTip("TinyASR 模型正在初始化，请稍后重试")
             return
         }
         val permission = Permission.RECORD_AUDIO

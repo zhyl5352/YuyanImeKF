@@ -15,6 +15,8 @@ object SlideUpSymbolManager {
             InputModeSwitcher.MASK_SKB_LAYOUT_T9_PINYIN -> "t9"
             InputModeSwitcher.MASK_SKB_LAYOUT_QWERTY_PINYIN -> "qwerty_py"
             InputModeSwitcher.MASK_SKB_LAYOUT_LX17 -> "lx17"
+            // 14 键拼音的符号上滑沿用双拼乱序17 的「符号↔按键」配置
+            InputModeSwitcher.MASK_SKB_LAYOUT_14KEY -> "lx17"
 
             InputModeSwitcher.MASK_SKB_LAYOUT_STROKE -> "stroke"
             InputModeSwitcher.MASK_SKB_LAYOUT_QWERTY_ABC -> "qwerty_en"

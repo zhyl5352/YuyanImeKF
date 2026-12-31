@@ -6,6 +6,8 @@ import com.yuyan.imemodule.prefs.AppPrefs
 import com.yuyan.imemodule.prefs.behavior.ChineseCharFilterMode
 import com.yuyan.inputmethod.RimeEngine
 import com.yuyan.inputmethod.core.CandidateListItem
+import com.yuyan.inputmethod.core.Rime
+import com.yuyan.inputmethod.util.Pinyin14Decoder
 
 /**
  * 词库解码操作对象
@@ -27,9 +29,17 @@ object DictDecoder {
     val candidateSize: Int
         get() = candidates.size
 
+    /** 14 键拼音的 preedit 是 A~N 键码串，显示层必须换成键面字母组 + 推断发音 */
+    private val is14KeyLayout: Boolean
+        get() = InputModeSwitcher.skbLayout == InputModeSwitcher.MASK_SKB_LAYOUT_14KEY
+
     val composingStrForDisplay: String
         get() {
-            val comp = restorePreeditOrder(RimeEngine.showComposition)
+            val comp = if (is14KeyLayout) {
+                Pinyin14Decoder.displayComposition(Pinyin14Decoder.currentKeys())
+            } else {
+                restorePreeditOrder(RimeEngine.showComposition)
+            }
             if (activeStrokeFilterSequence.isEmpty()) return comp
             val strokeDisplay = activeStrokeFilterSequence.joinToString("") {
                 CharFirstStrokeMap.getLabelByCode(it)
@@ -48,6 +58,9 @@ object DictDecoder {
         if (preedit.isEmpty()) return preedit
         // 双拼的显示串是一两个键位展开出来的完整拼音，字母数天生和键入串不同，重排只会把它还原成键位串
         if (RimeEngine.isDoublePinYinSchema) return preedit
+        // 9 宫的 showComposition 已由 getT9Composition 还原成拼音；这里若再以
+        // rawComposition（键码串）为准重建，会把刚还原的拼音打回一串键码字母。
+        if (Rime.getCurrentRimeSchema() == com.yuyan.imemodule.application.CustomConstant.SCHEMA_ZH_T9) return preedit
         val raw = RimeEngine.rawComposition
         if (raw.isEmpty()) return preedit
         val preeditLetters = preedit.lowercase().filter { it in 'a'..'z' }
@@ -75,7 +88,12 @@ object DictDecoder {
         get() = RimeEngine.uncommittedComposition
 
     val prefixs: Array<String>
-        get() = RimeEngine.getPrefixs()
+        get() = if (is14KeyLayout) {
+            // 14 键拼音：不再显示引擎按 A~N 键码切出的分段，改为全拼规则推断出的备选发音
+            Pinyin14Decoder.currentResults().toTypedArray()
+        } else {
+            RimeEngine.getPrefixs()
+        }
 
     fun getCandidate(index: Int): CandidateListItem? {
         return candidates.getOrNull(index)
@@ -346,6 +364,7 @@ object DictDecoder {
         activeCandidate = 0
         activeCandidateBar = 0
         activeStrokeFilterSequence.clear()
+        Pinyin14Decoder.clearSelection()
         RimeEngine.reset()
         updateCandidatesValue(emptyList())
     }

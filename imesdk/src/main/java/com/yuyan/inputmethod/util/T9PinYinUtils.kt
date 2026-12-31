@@ -293,8 +293,27 @@ object T9PinYinUtils {
 
     fun pinyin2T9Key(pinyin: Char): Char = t9KeyMap[pinyin]?:pinyin
 
+    /**
+     * comment 缺失或分段对不上时，用 T9 键码表把键码串还原成最可能的拼音。
+     * 否则候选栏上方（以及回车上屏的编码）只会是一串没有语义的键码字母，
+     * 表现为「9 宫拼音打出来是乱的、只出字母不是拼音」。
+     */
+    private fun guessPinyin(composition: String): String {
+        val nonAscii = composition.filter { it.code > 0xFF }
+        val ascii = composition.filter { it.code <= 0xFF }
+        return nonAscii + ascii.split("'").joinToString("'") { seg ->
+            if (seg.isEmpty()) return@joinToString ""
+            val best = t9KeyToPinyin(seg.uppercase()).firstOrNull().orEmpty()
+            when {
+                best.isEmpty() -> seg.lowercase()
+                best.length >= seg.length -> best
+                else -> "$best ${seg.substring(best.length).lowercase()}"
+            }
+        }
+    }
+
     fun getT9Composition(composition: String, comment: String): String {
-        if (comment.isEmpty()) return composition
+        if (comment.isEmpty()) return guessPinyin(composition)
         val asciiBuilder = StringBuilder()
         val nonAsciiBuilder = StringBuilder()
         for (ch in composition) if (ch.code <= 0xFF) asciiBuilder.append(ch) else nonAsciiBuilder.append(ch)
@@ -308,6 +327,6 @@ object T9PinYinUtils {
                     append("'")
                 }
             }
-        } else composition.lowercase()
+        } else guessPinyin(composition)
     }
 }

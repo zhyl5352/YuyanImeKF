@@ -1447,7 +1447,8 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
             }
         } else {
             val metaState = when(InputDispatcher.getCurrentRimeSchema()) {
-                CustomConstant.SCHEMA_ZH_T9, CustomConstant.SCHEMA_ZH_STROKE -> KeyEvent.META_CAPS_LOCK_ON
+                CustomConstant.SCHEMA_ZH_T9, CustomConstant.SCHEMA_ZH_STROKE,
+                CustomConstant.SCHEMA_ZH_14KEY -> KeyEvent.META_CAPS_LOCK_ON
                 else -> InputModeSwitcher.mToggleStates.modifiers
             }
             processKeyUp(KeyEvent(0, 0, KeyEvent.ACTION_UP, keyCode, 0, metaState, 0, 0, KeyEvent.FLAG_SOFT_KEYBOARD))
@@ -1551,6 +1552,13 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
                         } else ""
                     }
                 }
+            }
+
+            InputModeSwitcher.MASK_SKB_LAYOUT_14KEY -> {
+                // 14 键的键码就是大写 A~N，按键捕获时原样回显
+                if (keyCode in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_N) {
+                    ('A'.code + keyCode - KeyEvent.KEYCODE_A).toChar().toString()
+                } else ""
             }
             else -> {
                 val ch = keyChar.toChar()
@@ -1756,6 +1764,15 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
                     isInternalOperation = true
                     service.deleteSurroundingText(1, 0)
                 }
+                true
+            }
+            keyCode == KeyEvent.KEYCODE_APOSTROPHE &&
+                    InputModeSwitcher.skbLayout == InputModeSwitcher.MASK_SKB_LAYOUT_14KEY -> {
+                // 14 键撇号键（键面 "'"）：此前 RimeEngine.onNormalKey 的 14 键分支只收 A~N，
+                // 撇号被直接吞掉，表现为「有震动和音效却不出字符」。这里按字符键直接上屏 "'"。
+                if (!DictDecoder.isCandidatesEmpty && !DictDecoder.isAssociate && DictDecoder.composingStrForDisplay.isNotBlank()) chooseAndUpdate()
+                clearStaleAssociationIfNeeded()
+                commitText("'")
                 true
             }
             (Character.isLetterOrDigit(keyChar) && keyCode != KeyEvent.KEYCODE_0) || keyCode == KeyEvent.KEYCODE_APOSTROPHE || keyCode == KeyEvent.KEYCODE_SEMICOLON -> {

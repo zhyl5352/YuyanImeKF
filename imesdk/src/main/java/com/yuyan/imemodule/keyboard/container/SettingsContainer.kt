@@ -293,6 +293,13 @@ class SettingsContainer(context: Context, inputView: InputView) : BaseContainer(
             )
         )
         // 格道17 与乱序17 共用这一套 17 键键盘，用「输入设置 → 17键双拼方案」切换，不再单列一个入口
+        funItems.add(
+            SkbFunItem(
+                mContext.getString(R.string.keyboard_name_pinyin_14),
+                R.drawable.selece_input_mode_lx17,
+                SkbMenuMode.Pinyin14
+            )
+        )
 
         funItems.add(
             SkbFunItem(
@@ -450,6 +457,7 @@ class SettingsContainer(context: Context, inputView: InputView) : BaseContainer(
             SkbMenuMode.Pinyin26Jian -> Pair(InputModeSwitcher.MASK_SKB_LAYOUT_QWERTY_PINYIN, CustomConstant.SCHEMA_ZH_QWERTY)
             // 17 键：乱序17 / 格道17 共用同一套键盘，具体方案由「输入设置 → 17键双拼方案」决定
             SkbMenuMode.PinyinLx17 -> Pair(InputModeSwitcher.MASK_SKB_LAYOUT_LX17, Lx17Scheme.rimeId())
+            SkbMenuMode.Pinyin14 -> Pair(InputModeSwitcher.MASK_SKB_LAYOUT_14KEY, CustomConstant.SCHEMA_ZH_14KEY)
             SkbMenuMode.PinyinStroke -> Pair(InputModeSwitcher.MASK_SKB_LAYOUT_STROKE, CustomConstant.SCHEMA_ZH_STROKE)
             SkbMenuMode.Pinyin26Double -> Pair(InputModeSwitcher.MASK_SKB_LAYOUT_QWERTY_PINYIN, CustomConstant.SCHEMA_ZH_DOUBLE_FLYPY + AppPrefs.getInstance().input.doublePYSchemaMode.getValue())
             else -> Pair(InputModeSwitcher.MASK_SKB_LAYOUT_T9_PINYIN, CustomConstant.SCHEMA_ZH_T9)
@@ -457,6 +465,7 @@ class SettingsContainer(context: Context, inputView: InputView) : BaseContainer(
         val targetType = when (value.first) {
             InputModeSwitcher.MASK_SKB_LAYOUT_QWERTY_PINYIN -> KeyboardManager.KeyboardType.QWERTY
             InputModeSwitcher.MASK_SKB_LAYOUT_LX17 -> KeyboardManager.KeyboardType.LX17
+            InputModeSwitcher.MASK_SKB_LAYOUT_14KEY -> KeyboardManager.KeyboardType.KEY14
             InputModeSwitcher.MASK_SKB_LAYOUT_STROKE -> KeyboardManager.KeyboardType.STROKE
             else -> KeyboardManager.KeyboardType.T9
         }

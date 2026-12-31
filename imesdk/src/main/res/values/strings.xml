@@ -223,6 +223,7 @@
     <string name="double_pinyin_shoudao_short">首道</string>
 
     <string name="keyboard_name_pinyin_lx_17">17键</string>
+    <string name="keyboard_name_pinyin_14">14键</string>
     <string name="lx17_schema_mode_title">17键双拼方案</string>
     <string name="lx17_schema_ls17">乱序17</string>
     <string name="lx17_schema_gedao">格道17</string>

@@ -79,8 +79,75 @@ object RimeEngine {
     /** 本次组合真正发给引擎的按键串（T9 是数字、17 键/26 键是键位字母），删除锁死时靠它整串重打 */
     private val rawTyped = StringBuilder()
 
+    /** 14 键布局：引擎挂健康全拼方案 pinyin，A~N 键码由 Kotlin 解码成全拼后重放，绝不再现场部署 */
+    private fun is14KeyLayout(): Boolean =
+        com.yuyan.imemodule.manager.InputModeSwitcher.skbLayout ==
+            com.yuyan.imemodule.manager.InputModeSwitcher.MASK_SKB_LAYOUT_14KEY
+
+    /**
+     * 把 14 键解码出的**所有合法发音**逐一重放给健康全拼引擎
+     * （pinyin.prism.bin + pinyin.table.bin），再按轮次交错合并去重，让同一键码串对应的
+     * 各候选发音汉字同时出现在候选栏。
+     *
+     * 例：/BN/+/UI/+/AS/+/GH/+/UI/ = MDFHD 解出 bi shi / bu shi / ni shi / nu shi 等，
+     * 只重放字典序第一条 bi shi 会导致「不是」这类 bu 词永远出不来。合并后「不是」「笔试」
+     * 「你是」都在候选里，用户直接选；不再依赖现场编译的 pinyin_14key.prism.bin
+     * （它会重编共享词库、导致切回 9 宫 / 全键盘时音节编号错位）。
+     */
+    fun replay14Key() {
+        val decoder = com.yuyan.inputmethod.util.Pinyin14Decoder
+        val pinyins = decoder.replayPinyins(8)
+        Rime.clearComposition()
+        keyRecordStack.clear()
+        rawTyped.setLength(0)
+        Rime.getRimeCommit() // 消费可能残留的提交，避免影响本轮合并态
+        preCommitText = ""
+        if (pinyins.isEmpty()) {
+            showComposition = ""
+            showCandidates = emptyList()
+            importedStart = -1
+            return
+        }
+        val perPinyin = ArrayList<List<CandidateListItem>>(pinyins.size)
+        for (p in pinyins) {
+            Rime.clearComposition()
+            rawTyped.setLength(0)
+            for (ch in p) {
+                Rime.processKey(ch.code, 0)
+                rawTyped.append(ch)
+            }
+            val cands = Rime.getRimeContext()?.candidates?.asList() ?: emptyList()
+            if (cands.isNotEmpty()) perPinyin.add(cands.take(10))
+        }
+        // 按轮次交错合并：每条发音的第 1 候选先全部入列，再取第 2 候选……
+        // 这样各发音的高频词都排在前面，而不是某一条发音占满整屏。
+        val merged = ArrayList<CandidateListItem>()
+        val seen = HashSet<String>()
+        for (round in 0 until 10) {
+            for (list in perPinyin) {
+                val item = list.getOrNull(round) ?: continue
+                if (item.text.isNotEmpty() && seen.add(item.text)) merged.add(item)
+            }
+            if (merged.size >= 100) break
+        }
+        showCandidates = merged
+        // 合并候选不对应引擎单条 composition 的下标，标记为注入候选，选中时直接按文本上屏
+        importedStart = if (merged.isNotEmpty()) 0 else -1
+        showComposition = decoder.displayComposition(decoder.currentKeys())
+    }
+
     fun onNormalKey(event: KeyEvent) {
         val keyCode = event.keyCode
+        // 14 键布局：只收 A~N 键码（KeyEvent.KEYCODE_A..N），累积后解码重放全拼；
+        // 其余键（隔音符等）不进引擎，避免污染 composition。
+        if (is14KeyLayout()) {
+            if (keyCode in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_N) {
+                val key = ('A'.code + keyCode - KeyEvent.KEYCODE_A).toChar()
+                com.yuyan.inputmethod.util.Pinyin14Decoder.appendKey(key)
+                replay14Key()
+            }
+            return
+        }
         val keyChar = if(keyCode == KeyEvent.KEYCODE_APOSTROPHE) if(isFinish()) '/'.code else '\''.code
             else event.getEffectiveUnicodeChar()
         val mask = if (event.isShiftPressed || (event.metaState and KeyEvent.META_SHIFT_ON != 0)) KeyEvent.META_SHIFT_ON else 0
@@ -92,6 +159,11 @@ object RimeEngine {
     }
 
     fun onDeleteKey() {
+        if (is14KeyLayout()) {
+            com.yuyan.inputmethod.util.Pinyin14Decoder.backspace()
+            replay14Key()
+            return
+        }
         val before = stripCode(Rime.compositionText)
         if (before.isEmpty()) {
             // 引擎里已经没有组合串了，把残留状态清干净，交给上层去删已上屏的文字
@@ -147,6 +219,7 @@ object RimeEngine {
             val selectedText = showCandidates.getOrNull(index)?.text ?: ""
             keyRecordStack.clear()
             rawTyped.setLength(0)
+            com.yuyan.inputmethod.util.Pinyin14Decoder.clearKeys()
             Rime.clearComposition()
             preCommitText = selectedText
             showComposition = ""
@@ -161,6 +234,8 @@ object RimeEngine {
     }
 
     fun getNextPageCandidates(): Array<CandidateListItem> {
+        // 14 键的候选是多条发音合并注入的，不能走引擎单条 composition 翻页（会打乱合并态）
+        if (is14KeyLayout()) return emptyArray()
         importedStart = -1
         return if (Rime.hasRight()) {
             Rime.processKey(keyRecordStack.getRimeKeycodeByName("Page_Down"), 0)
@@ -283,6 +358,7 @@ object RimeEngine {
         preCommitText = ""
         keyRecordStack.clear()
         rawTyped.setLength(0)
+        com.yuyan.inputmethod.util.Pinyin14Decoder.clearKeys()
         Rime.clearComposition()
         if(charCase == KeyEvent.META_SHIFT_ON) charCase = MASK_CASE_LOWER
     }
@@ -296,6 +372,7 @@ object RimeEngine {
         if (rimeCommit != null && currentComposition.isBlank()) {
             keyRecordStack.clear()
             rawTyped.setLength(0)
+            com.yuyan.inputmethod.util.Pinyin14Decoder.clearKeys()
             preCommitText = rimeCommit.commitText
             preCommitText = if (charCase == KeyEvent.META_SHIFT_ON) {
                 preCommitText.lowercase(Locale.ENGLISH).replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.ENGLISH) else it.toString() }
@@ -405,10 +482,19 @@ object RimeEngine {
         val rimeSchema = Rime.getCurrentRimeSchema()
         if(rimeSchema == CustomConstant.SCHEMA_EN) return composition
         if(composition.isEmpty()) return ""
-        if(candidates.isEmpty()) return composition
+        // 9 宫没有候选时也要把键码还原成拼音，否则编码栏只剩一串键码字母
+        if(candidates.isEmpty()) return when (rimeSchema) {
+            CustomConstant.SCHEMA_ZH_T9 -> com.yuyan.inputmethod.util.T9PinYinUtils.getT9Composition(composition, "")
+            CustomConstant.SCHEMA_ZH_14KEY -> com.yuyan.inputmethod.util.Pinyin14Decoder.primaryPinyin(composition)
+            else -> composition
+        }
         val comment = candidates.firstOrNull()?.comment ?: ""
         val result =  when {
             comment.isNotBlank() && comment.startsWith("~") -> composition
+            // 14 键的 composition 是 A~N 键码串，QwertyPinYinUtils 会把它当全拼串拆解出乱串。
+            // 这里按全拼规则还原成真实发音（HFD → gai），编码显示由 Pinyin14Decoder 单独负责。
+            rimeSchema == CustomConstant.SCHEMA_ZH_14KEY ->
+                com.yuyan.inputmethod.util.Pinyin14Decoder.primaryPinyin(composition)
             rimeSchema == CustomConstant.SCHEMA_ZH_T9 -> {
                 T9PinYinUtils.getT9Composition(composition, comment)
             }

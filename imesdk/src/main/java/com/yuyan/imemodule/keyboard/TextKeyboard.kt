@@ -57,13 +57,16 @@ open class TextKeyboard(context: Context?) : BaseKeyboardView(context){
     private val mPaint: Paint = Paint()   //绘制按键的画笔
     private val mSharedCapDrawable = GradientDrawable()
     private val mFmi: FontMetricsInt
-    // 原版（gurecn/YuyanIme）主字母基线的下移量：取自默认字号 Paint 的 fontMetrics 高度，
-    // 是一个与键高无关的固定像素值，这里原样复刻，保证主字母相对键位的落点与原版一致。
-    private val labelBaselineShift: Float = run {
-        val probe = Paint().apply { isAntiAlias = true }
-        val fm = probe.fontMetricsInt
-        (fm.bottom - fm.top).toFloat()
-    }
+    /**
+     * 三段文字（上滑符号 / 主文字 / 双拼提示）改用以「键中线」为轴的对称排布：
+     * 原版主字母 baseline 的下移量取自默认字号 Paint 的固定 fontMetrics 高度，与键高、字号都无关，
+     * 于是键盘高度调低时「主文字↔双拼提示」被这段固定余量吃掉而缩小甚至重叠，
+     * 「上标数字↔主文字」却几乎不跟随缩小。现在两处间距都由键高比例给出，
+     * 键盘调低 / 调高（字号同步变小 / 变大）时同比例缩放；各行 baseline 用各自字号的
+     * fontMetrics 校正到行中心，字号变化也不会让文字偏离自己的行。
+     */
+    private fun baselineAtCenter(centerY: Float, paint: Paint): Float =
+        centerY - (paint.fontMetrics.ascent + paint.fontMetrics.descent) / 2.0f
     private var isKeyBorder = false // 启用按键边框
     private var isKeyShadow = false // 启用按键阴影
     protected lateinit var mActiveTheme: Theme
@@ -790,16 +793,19 @@ open class TextKeyboard(context: Context?) : BaseKeyboardView(context){
 
         val showSmallSymbol = keyboardSymbol && !TextUtils.isEmpty(keyLabelSmall)
 
-        // ===== 与原版语燕完全对齐的排版基准（gurecn/YuyanIme: TextKeyboard.drawSoftKey）=====
-        // 原版的三段文字都以按键原始单元格（mLeft..mRight / mTop..mBottom）为基准，而不是内缩后的键帽矩形：
-        // 上滑符号：x 单元格居中，基线 = mTop + 键高/4 × 1.1
-        // 主字母  ：x 单元格居中，基线 = 键中线 + 1.0 字高（存在上滑符号时 1.5 字高）
-        // 双拼提示：x 单元格居中，基线 = mTop + 键高/4 × 3 + 键高/4 / 2
+        // ===== 三段文字的排版基准 =====
+        // 都以按键原始单元格（mLeft..mRight / mTop..mBottom）为基准，而不是内缩后的键帽矩形。
+        // 上滑符号、主文字、双拼提示分别落在「键中线 - 间距 / 键中线 / 键中线 + 间距」三行，
+        // 两处间距都等于 labelHalfGap（键高的固定比例），所以键盘高度或字体大小变化时同步缩放，
+        // 不会再出现「一处缩小到重叠、另一处不跟着变」的情况。
         val cellLeft = softKey.mLeft.toFloat()
         val cellWidth = (softKey.mRight - softKey.mLeft).toFloat()
         val cellTop = softKey.mTop.toFloat()
-        val cellCenterY = (softKey.mBottom + softKey.mTop) / 2.0f
-        val quarterHeight = (softKey.mBottom - softKey.mTop) / 4.0f
+        val cellHeight = (softKey.mBottom - softKey.mTop).toFloat()
+        val cellCenterY = cellTop + cellHeight / 2.0f
+        val labelHalfGap = cellHeight * 0.31f
+        val smallSymbolCenterY = cellCenterY - labelHalfGap
+        val mnemonicCenterY = cellCenterY + labelHalfGap
 
         // 皮肤只影响“有皮肤且皮肤键帽真的能画”的情况：预览非皮肤主题时，
         // 键位上可能残留上一套皮肤的 bdsSuppressText，此时必须继续画主题文字。
@@ -809,7 +815,7 @@ open class TextKeyboard(context: Context?) : BaseKeyboardView(context){
             applyFontWeightToPaint(mPaint, keyboardFontWeight)
             mPaint.textSize = mNormalKeyTextSizeSmall.toFloat()
             val x = cellLeft + (cellWidth - mPaint.measureText(keyLabelSmall)) / 2.0f
-            val y = cellTop + quarterHeight * 1.1f
+            val y = baselineAtCenter(smallSymbolCenterY, mPaint)
             canvas.drawText(keyLabelSmall, x, y, mPaint)
         }
         // 英文拼写模式：上档键右上角画“Ab + 下划线”，整体宽度压到一个上滑符号的大小
@@ -826,7 +832,7 @@ open class TextKeyboard(context: Context?) : BaseKeyboardView(context){
             mPaint.textSize = smallSize * scale
             val markWidth = mPaint.measureText(spellMark)
             val markX = right - markWidth - dp(5)
-            val markBaseline = cellTop + quarterHeight * 1.1f - (smallSize - smallSize * scale) * 0.55f
+            val markBaseline = baselineAtCenter(smallSymbolCenterY, mPaint) - (smallSize - smallSize * scale) * 0.55f
             canvas.drawText(spellMark, markX, markBaseline, mPaint)
             val prevStroke = mPaint.strokeWidth
             mPaint.strokeWidth = maxOf(1f, dp(1).toFloat())
@@ -862,8 +868,8 @@ open class TextKeyboard(context: Context?) : BaseKeyboardView(context){
                 val fontMetrics = mPaint.fontMetrics
                 cy - (fontMetrics.ascent + fontMetrics.descent) / 2.0f
             } else {
-                // 原版：主字母始终压在中线下方，带小符号时再额外下移半个字高
-                cellCenterY + if (keyLabelSmall.isEmpty()) labelBaselineShift else labelBaselineShift * 1.5f
+                // 主文字行中心固定在键中线，baseline 按当前字号校正
+                baselineAtCenter(cellCenterY, mPaint)
             }
             canvas.drawText(keyLabel, x, y, mPaint)
         }
@@ -872,7 +878,7 @@ open class TextKeyboard(context: Context?) : BaseKeyboardView(context){
             applyFontWeightToPaint(mPaint, keyboardFontWeight)
             mPaint.textSize = mNormalKeyTextSizeSmall.toFloat() * 0.7f
             val x = cellLeft + (cellWidth - mPaint.measureText(keyMnemonic)) / 2.0f
-            val y = cellTop + quarterHeight * 3 + quarterHeight / 2.0f
+            val y = baselineAtCenter(mnemonicCenterY, mPaint)
             canvas.drawText(keyMnemonic, x, y, mPaint)
         }
         }

@@ -69,6 +69,19 @@ object KeyboardData {
     fun lx17LayoutWithLeftPrefix(mode: SkbStyleMode): ArrayList<Array<Int>>? =
         if (Lx17Scheme.isGedao) layoutLX17GedaoCnWithLeftPrefix[mode] else layoutLX17CnWithLeftPrefix[mode]
 
+    /**
+     * 14 键拼音：3 行字母区（5 / 5 / 4），第 3 行行首是撇号（分词/隔音符）、行尾是退格。
+     * 键码用 KeyEvent.KEYCODE_A..N，配合 pinyin_14key 方案的 14 个大写键码字母表。
+     * 撇号键与退格的宽度在 KeyboardLoaderUtil 里按乱序17 的标点键尺寸单独指定。
+     * 底栏为 符号 / 空格 / 123 / 回车，顶部常驻常用标点条；行首撇号作为隔音符直接上屏 "'"。
+     */
+    val layout14Cn: Map<SkbStyleMode, ArrayList<Array<Int>>> = linkedMapOf(
+        SkbStyleMode.Yuyan to arrayListOf(
+            arrayOf(KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_B, KeyEvent.KEYCODE_C, KeyEvent.KEYCODE_D, KeyEvent.KEYCODE_E),
+            arrayOf(KeyEvent.KEYCODE_F, KeyEvent.KEYCODE_G, KeyEvent.KEYCODE_H, KeyEvent.KEYCODE_I, KeyEvent.KEYCODE_J),
+            arrayOf(KeyEvent.KEYCODE_APOSTROPHE, KeyEvent.KEYCODE_K, KeyEvent.KEYCODE_L, KeyEvent.KEYCODE_M, KeyEvent.KEYCODE_N, KeyEvent.KEYCODE_DEL))
+    )
+
     val layoutQwertyEn: Map<SkbStyleMode, ArrayList<Array<Int>>> = linkedMapOf(
         SkbStyleMode.Yuyan to arrayListOf(
             arrayOf(45, 51, 33, 46, 48, 53, 49, 37, 43, 44),

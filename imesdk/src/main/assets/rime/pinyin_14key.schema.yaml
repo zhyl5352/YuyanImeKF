@@ -1,0 +1,99 @@
+# Rime schema: 14 键拼音（两字母一键的模糊拼音）
+# 键面分组：QW ER TY UI OP / AS DF GH JK L / ZX CV BN M
+# 按键上屏的键码为大写 A~N，speller/algebra 把词典音节按分组折叠成键码串，
+# prism 由 librime 在首次切换时通过 deployRimeSchemaFile 编译生成（共享 pinyin 词典）。
+schema:
+  schema_id: pinyin_14key
+  name: 14键拼音
+  version: "1.0"
+  description:
+    - 14 键两字母一键的模糊拼音
+  dependencies:
+    - english
+
+switches:
+  - name: echo
+    reset: 1
+  - name: yuyan_date
+    reset: 1
+
+# 14 键的键码是大写 A~N，必须原样交给 speller；关掉「大写字母当临时英文」的
+# CapsLock 兼容逻辑，否则 ascii_composer 会在 processors 链最前面把字母吞掉。
+ascii_composer:
+  good_old_caps_lock: false
+
+engine:
+  processors:
+    - ascii_composer
+    - recognizer
+    - speller
+    - punctuator
+    - selector
+    - express_editor
+  segmentors:
+    - ascii_segmentor
+    - matcher
+    - abc_segmentor
+    - punct_segmentor
+    - fallback_segmentor
+  translators:
+    - yuyan_translator
+    - punct_translator
+    - echo_translator
+    - script_translator
+    - table_translator@english
+    - table_translator@cn_en
+  filters:
+    - simplifier@emoji
+    - simplifier@traditionalize
+    - uniquifier
+
+speller:
+  alphabet: "ABCDEFGHIJKLMNabcdefghijklmnopqrstuvwxyz"
+  delimiter: "''"
+  algebra:
+    # 26 字母 → 14 键码（A=QW B=ER C=TY D=UI E=OP F=AS G=DF H=GH
+    #            I=JK J=L K=ZX L=CV M=BN N=M）
+    # a..z 逐个对应：F M L G B G H H D I I J N M E E A B F C D L A K C K
+    - xlit/abcdefghijklmnopqrstuvwxyz/FMLGBGHHDIIJNMEEABFCDLAKCK/
+
+translator:
+  dictionary: pinyin
+  prism: pinyin_14key
+  initial_quality: 1.2
+  spelling_hints: 100
+  always_show_comments: true
+
+yuyan_translator:
+  initial_quality: 1.0
+  shortcut_quality: 1.1
+echo_translator:
+  option_name: echo
+
+english:
+  dictionary: english
+  enable_sentence: false
+  enable_user_dict: false
+  initial_quality: 1.1
+  option_name: echo
+cn_en:
+  db_class: stabledb
+  dictionary: ""
+  enable_completion: true
+  enable_sentence: false
+  initial_quality: 0.5
+  user_dict: "en_dicts/cn_en"
+  option_name: echo
+emoji:
+  inherit_comment: false
+  opencc_config: emoji.json
+  option_name: emoji
+traditionalize:
+  opencc_config: s2t.json
+  option_name: traditionalization
+punctuator:
+  symbols:
+    "/": ["@", "·", "·", "·", "·", "·", "·", "·", "·", "/"]
+recognizer:
+  patterns:
+    punct: "^/([0-9]|10|[A-Za-z]*?)$"

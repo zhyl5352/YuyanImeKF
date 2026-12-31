@@ -238,14 +238,14 @@ class PrefixAdapter(
             val isLx17 = com.yuyan.imemodule.manager.InputModeSwitcher.skbLayout == com.yuyan.imemodule.manager.InputModeSwitcher.MASK_SKB_LAYOUT_LX17
             val isQwertyPinyin = com.yuyan.imemodule.manager.InputModeSwitcher.skbLayout == com.yuyan.imemodule.manager.InputModeSwitcher.MASK_SKB_LAYOUT_QWERTY_PINYIN
             val prefixMode = com.yuyan.imemodule.prefs.AppPrefs.getInstance().keyboardSetting.lx17PrefixMode.getValue()
-            val isStrokeFilterEnabled = com.yuyan.imemodule.prefs.AppPrefs.getInstance().keyboardSetting.filterMode.getValue() == com.yuyan.imemodule.prefs.behavior.FilterMode.STROKE
             val label = mDatas[position]
 
             // 严格区分顶筛模式与左筛、中筛、底筛模式
             val isTopFilterMode = if (isLx17) {
                 prefixMode == com.yuyan.imemodule.prefs.behavior.Lx17PrefixMode.Top
-            } else if (isQwertyPinyin) {
-                isStrokeFilterEnabled
+            } else if (isQwertyPinyin || com.yuyan.imemodule.manager.InputModeSwitcher.skbLayout == com.yuyan.imemodule.manager.InputModeSwitcher.MASK_SKB_LAYOUT_14KEY) {
+                // 拼音全键 / 14 键的顶栏标点条在「拼音」「首笔画」下都常驻，统一按顶筛胶囊样式渲染
+                true
             } else {
                 isHorizontal && isPrefixs
             }

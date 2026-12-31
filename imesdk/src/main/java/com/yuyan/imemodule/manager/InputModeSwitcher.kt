@@ -146,6 +146,11 @@ object InputModeSwitcher {
     const val MASK_SKB_LAYOUT_VOICE = 0x9000
 
     /**
+     * 指明 14 键拼音键盘（两字母一键的模糊拼音，配套 pinyin_14key 方案）
+     */
+    const val MASK_SKB_LAYOUT_14KEY = 0xa000
+
+    /**
      * 第6位指明语言。
      */
     private const val MASK_LANGUAGE = 0x00f0
@@ -216,6 +221,7 @@ object InputModeSwitcher {
      */
     private fun effectivePinyinSchema(): String = when (skbLayout) {
         MASK_SKB_LAYOUT_LX17 -> Lx17Scheme.rimeId()
+        MASK_SKB_LAYOUT_14KEY -> com.yuyan.imemodule.application.CustomConstant.SCHEMA_ZH_14KEY
         else -> getInstance().internal.pinyinModeRime.getValue()
     }
 
@@ -366,6 +372,7 @@ object InputModeSwitcher {
         }
         mToggleStates.modifiers = when(InputDispatcher.getCurrentRimeSchema()) {
             CustomConstant.SCHEMA_ZH_T9, CustomConstant.SCHEMA_ZH_STROKE,
+            CustomConstant.SCHEMA_ZH_14KEY,
             CustomConstant.SCHEMA_ZH_DOUBLE_LX17, CustomConstant.SCHEMA_ZH_DOUBLE_GEADAO -> KeyEvent.META_CAPS_LOCK_ON
             else -> MASK_CASE_LOWER
         }

@@ -16,6 +16,7 @@ object CustomConstant {
             return dir.absolutePath
         }
     const val SCHEMA_ZH_T9 = "t9_pinyin" // 拼音九键
+    const val SCHEMA_ZH_14KEY = "pinyin_14key" // 14 键拼音（两字母一键）
     const val SCHEMA_ZH_QWERTY = "pinyin" // 拼音全键
 
     const val SCHEMA_EN = "english"         // 英语方案
@@ -32,12 +33,12 @@ object CustomConstant {
     fun isLx17Schema(schemaId: String?): Boolean =
         schemaId == SCHEMA_ZH_DOUBLE_LX17 || schemaId == SCHEMA_ZH_DOUBLE_GEADAO
 
-    const val CURRENT_RIME_DICT_DATA_VERSIOM = 20261229
+    const val CURRENT_RIME_DICT_DATA_VERSIOM = 20261231
     /**
      * 外置方案资产（yaml/prism）版本号：改动 gedao、shoudao 的方案文件后 +1，
      * 强制覆盖老安装上残留的旧文件（旧逻辑只判文件存不存在，存在就不刷新）。
      */
-    const val CURRENT_RIME_SCHEMA_ASSET_VERSION = 1
+    const val CURRENT_RIME_SCHEMA_ASSET_VERSION = 2
     const val YUYAN_IME_REPO = "https://github.com/zhyl5352/YuyanImeKF"
     const val ORIGINAL_YUYAN_REPO = "https://github.com/gurecn/YuyanIme"
     const val XIME_REPO = "https://github.com/ximeiorg/Xime"

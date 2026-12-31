@@ -258,7 +258,10 @@ class CandidatesContainer(context: Context, inputView: InputView) : BaseContaine
             selectedIdx = if (DictDecoder.activeStrokeFilter > 0) DictDecoder.activeStrokeFilter - 1 else -1
         } else if (hasRimePrefixs) {
             prefixs = DictDecoder.prefixs
-            selectedIdx = -1
+            // 14 键的备选发音可点选，点中的那一条保持高亮
+            selectedIdx = if (com.yuyan.imemodule.manager.InputModeSwitcher.skbLayout ==
+                com.yuyan.imemodule.manager.InputModeSwitcher.MASK_SKB_LAYOUT_14KEY
+            ) com.yuyan.inputmethod.util.Pinyin14Decoder.selectedIndex else -1
         } else {
             prefixs = mSideSymbolsPinyin.map { (symbolKey) -> symbolKey }.toTypedArray()
             selectedIdx = -1

@@ -452,10 +452,12 @@ class KeyboardPreviewView(context: Context) : RelativeLayout(context) {
                 val isStroke = layoutMode == InputModeSwitcher.MASK_SKB_LAYOUT_STROKE
                 val isQwertyPinyin = layoutMode == InputModeSwitcher.MASK_SKB_LAYOUT_QWERTY_PINYIN
                 val prefixMode = AppPrefs.getInstance().keyboardSetting.lx17PrefixMode.getValue()
-                val isStrokeFilterEnabled = AppPrefs.getInstance().keyboardSetting.filterMode.getValue() == com.yuyan.imemodule.prefs.behavior.FilterMode.STROKE
 
-                val showPrefix = (isLx17 && prefixMode != Lx17PrefixMode.None) || isT9 || isStroke || (isQwertyPinyin && isStrokeFilterEnabled)
-                val topSymbol = (isLx17 && prefixMode == Lx17PrefixMode.Top) || (isQwertyPinyin && isStrokeFilterEnabled)
+                val is14Key = layoutMode == InputModeSwitcher.MASK_SKB_LAYOUT_14KEY
+                val isStrokeBarLayout = isQwertyPinyin || is14Key
+                // 拼音全键 / 14 键的顶栏标点条在「拼音」「首笔画」下都常驻
+                val showPrefix = (isLx17 && prefixMode != Lx17PrefixMode.None) || isT9 || isStroke || isStrokeBarLayout
+                val topSymbol = (isLx17 && prefixMode == Lx17PrefixMode.Top) || isStrokeBarLayout
                 val centerSymbol = isLx17 && prefixMode == Lx17PrefixMode.Center
 
                 val topBarHeight = dp(30)

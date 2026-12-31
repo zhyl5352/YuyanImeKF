@@ -70,9 +70,11 @@ class QwertyContainer(context: Context?, inputView: InputView, skbValue: Int = 0
     }
 
     private fun updateKeyboardView() {
-        val isStrokeFilterEnabled = AppPrefs.getInstance().keyboardSetting.filterMode.getValue() == FilterMode.STROKE
-        val isQwertyPinyin = mSkbValue == InputModeSwitcher.MASK_SKB_LAYOUT_QWERTY_PINYIN
-        val showTopBar = isQwertyPinyin && isStrokeFilterEnabled
+        val isStrokeBarLayout = mSkbValue == InputModeSwitcher.MASK_SKB_LAYOUT_QWERTY_PINYIN ||
+                mSkbValue == InputModeSwitcher.MASK_SKB_LAYOUT_14KEY
+        // 顶栏标点条在「筛选方式=拼音」时也常驻保留：拼音筛选下始终显示常用标点，
+        // 只有「筛选方式=首笔画」且有候选字时才切换成 5 个笔画筛选按钮。
+        val showTopBar = isStrokeBarLayout
 
         if (!showTopBar) {
             if (mRVLeftPrefix.parent != null) {
@@ -126,8 +128,9 @@ class QwertyContainer(context: Context?, inputView: InputView, skbValue: Int = 0
 
     override fun updateSymbolListView() {
         val isStrokeFilterEnabled = AppPrefs.getInstance().keyboardSetting.filterMode.getValue() == FilterMode.STROKE
-        val isQwertyPinyin = mSkbValue == InputModeSwitcher.MASK_SKB_LAYOUT_QWERTY_PINYIN
-        if (!isQwertyPinyin || !isStrokeFilterEnabled) {
+        val isStrokeBarLayout = mSkbValue == InputModeSwitcher.MASK_SKB_LAYOUT_QWERTY_PINYIN ||
+                mSkbValue == InputModeSwitcher.MASK_SKB_LAYOUT_14KEY
+        if (!isStrokeBarLayout) {
             return
         }
 

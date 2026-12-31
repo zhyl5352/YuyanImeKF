@@ -279,6 +279,35 @@ class KeyboardLoaderUtil private constructor() {
                 }
             }
 
+            InputModeSwitcher.MASK_SKB_LAYOUT_14KEY -> {     // a000  14 键拼音
+                val keys = KeyboardData.layout14Cn[skbStyleMode]!!
+                // 前两行各 5 键等宽；第 3 行行首撇号（分词）键、行尾退格的尺寸
+                // 沿用双拼乱序17 底栏的标点键（0.099f）与回车键（0.147f）尺寸，
+                // 中间 4 个字母键按图均衡排布。
+                val fiveWidth = 0.198f
+                val letterWidth = 0.18f
+                for (rowIndex in 0..2) {
+                    val rowKeys = create14Keys(keys[rowIndex])
+                    if (rowIndex < 2) {
+                        rowKeys.forEachIndexed { i, k ->
+                            k.mLeftF = 0.005f + i * fiveWidth
+                            k.widthF = fiveWidth
+                        }
+                    } else {
+                        rowKeys[0].apply { mLeftF = 0.005f; widthF = 0.099f }
+                        for (i in 0..3) {
+                            rowKeys[i + 1].apply {
+                                mLeftF = 0.104f + i * letterWidth
+                                widthF = letterWidth
+                            }
+                        }
+                        rowKeys.last().apply { mLeftF = 0.848f; widthF = 0.147f }
+                    }
+                    rows.add(LinkedList<SoftKey>().apply { addAll(rowKeys) })
+                }
+                rows.add(lastRows(skbValue))
+            }
+
             InputModeSwitcher.MASK_SKB_LAYOUT_STROKE -> {  // 7000  笔画键盘
                 var keyBeans: MutableList<SoftKey> = LinkedList()
                 val keys =  KeyboardData.layoutStrokeCn[skbStyleMode]!!
@@ -443,6 +472,15 @@ class KeyboardLoaderUtil private constructor() {
                     createLX17Keys(codes)
                 }
             }
+            InputModeSwitcher.MASK_SKB_LAYOUT_14KEY -> {
+                // 底栏：符号 / 中英 / 空格 / 123 / 回车
+                createLX17Keys(arrayOf(
+                    InputModeSwitcher.USER_KEYCODE_SYMBOL,
+                    InputModeSwitcher.USER_KEYCODE_LANG,
+                    KeyEvent.KEYCODE_SPACE,
+                    InputModeSwitcher.USER_KEYCODE_NUMBER
+                ))
+            }
 
             else -> { //0x1000 InputModeSwitcherManager.MASK_SKB_LAYOUT_QWERTY_PINYIN
                 // 拼音全键 / 小鹤双拼：原版底栏同样是 符号 / 123 / 逗号 / 空格 / 中英，按键模式补中英键
@@ -454,6 +492,17 @@ class KeyboardLoaderUtil private constructor() {
                     createQwertyPYKeys(codes)
                 }
             }
+        }
+        // 14 键拼音单独一套底栏：符号 / 中英 / 空格 / 123 / 回车
+        if (skbValue == InputModeSwitcher.MASK_SKB_LAYOUT_14KEY) {
+            t9Keys[0].apply { mLeftF = 0.005f; widthF = 0.140f }     // 符号
+            t9Keys[1].apply { mLeftF = 0.145f; widthF = 0.100f }     // 中/英 切换
+            t9Keys[2].apply { mLeftF = 0.245f; widthF = 0.355f }     // 空格
+            t9Keys[3].apply { mLeftF = 0.600f; widthF = 0.145f }     // 123
+            softKeyToggle.apply { mLeftF = 0.745f; widthF = 0.250f } // 回车
+            keyBeans.addAll(t9Keys)
+            keyBeans.add(softKeyToggle)
+            return keyBeans
         }
         val lx17PrefixMode = AppPrefs.getInstance().keyboardSetting.lx17PrefixMode.getValue()
         // 按键模式下乱序17(全部筛选模式)、英文26键、拼音全键/小鹤双拼共用原版六键底栏
@@ -549,9 +598,11 @@ class KeyboardLoaderUtil private constructor() {
     /** 生成键盘布局，主要用于计算键盘边界 */
     private fun getSoftKeyboard(rows: List<List<SoftKey>>, isNumberRow: Boolean, skbValue: Int = 0): SoftKeyboard {
         val lx17PrefixMode = AppPrefs.getInstance().keyboardSetting.lx17PrefixMode.getValue()
-        val isStrokeFilterEnabled = AppPrefs.getInstance().keyboardSetting.filterMode.getValue() == com.yuyan.imemodule.prefs.behavior.FilterMode.STROKE
         val isQwertyPinyin = skbValue == InputModeSwitcher.MASK_SKB_LAYOUT_QWERTY_PINYIN
-        val isTopMode = ((skbValue == InputModeSwitcher.MASK_SKB_LAYOUT_LX17) && (lx17PrefixMode == Lx17PrefixMode.Top)) || (isQwertyPinyin && isStrokeFilterEnabled)
+        val is14Key = skbValue == InputModeSwitcher.MASK_SKB_LAYOUT_14KEY
+        // 拼音全键与 14 键的顶栏标点条在「拼音」「首笔画」两种筛选方式下都常驻，都要让出顶部 30dp 胶囊条
+        val isStrokeBarLayout = isQwertyPinyin || is14Key
+        val isTopMode = ((skbValue == InputModeSwitcher.MASK_SKB_LAYOUT_LX17) && (lx17PrefixMode == Lx17PrefixMode.Top)) || isStrokeBarLayout
         // 顶筛 + 数字行同时开：胶囊条在最上面，数字行落到它下面（与之前数字行在上、胶囊在中间正好对调）。
         // 胶囊带 37dp：数字行键框上下各让出 keyYMargin，“数字行→字母区”的缝固定是 2*keyYMargin≈26px，
         // 而“胶囊→数字行”原本只有 8px，这里把数字行往下让 7dp（约 19px），两侧缝隙都是 26px 才均匀。
@@ -707,6 +758,18 @@ class KeyboardLoaderUtil private constructor() {
     }
 
 
+
+    /** 14 键拼音：键面取 key14Preset，上滑符号沿用 lx17 命名空间（与双拼乱序17 一致） */
+    private fun create14Keys(codes: Array<Int>): Array<SoftKey> {
+        val softKeys = mutableListOf<SoftKey>()
+        for (code in codes) {
+            val labels = KeyPreset.key14Preset[code]
+            val defaultSmall = labels?.getOrNull(1) ?: ""
+            val small = SlideUpSymbolManager.getEffectiveLabelSmall(mSkbValue, code, defaultSmall)
+            softKeys.add(SoftKey(code = code, label = labels?.getOrNull(0) ?: "", labelSmall = small))
+        }
+        return softKeys.toTypedArray()
+    }
 
     private fun createTextEditKeys(codes: Array<Int>): Array<SoftKey> {
         val softKeys = mutableListOf<SoftKey>()

@@ -105,12 +105,16 @@ class VoiceRecognitionHandler(
             return
         }
 
-        if (!TinyAsrModelManager(context).isReady()) {
+        val tinyManager = TinyAsrModelManager(context)
+        if (!tinyManager.isReady()) {
+            // 兜底：App 启动时已在后台释放内置模型；若用户装完立刻按住说话、
+            // 后台释放尚未完成，这里补触发一次（幂等）并提示稍后重试，避免死锁。
+            Thread { tinyManager.ensureAssetsInstalled() }.start()
             onStateChanged(getState().copy(
                 isVoiceMode = false,
                 voiceRecognitionState = RecognitionState.ERROR
             ))
-            onShowTip("TinyASR 模型未就绪")
+            onShowTip("TinyASR 模型正在初始化，请稍后重试")
             return
         }
 

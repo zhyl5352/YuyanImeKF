@@ -52,6 +52,7 @@ class KeyCustomizationFragment : Fragment() {
         LayoutOption("拼音全键", InputModeSwitcher.MASK_SKB_LAYOUT_QWERTY_PINYIN),
         LayoutOption("中文9键", InputModeSwitcher.MASK_SKB_LAYOUT_T9_PINYIN),
         LayoutOption("乱序17", InputModeSwitcher.MASK_SKB_LAYOUT_LX17),
+        LayoutOption("14键", InputModeSwitcher.MASK_SKB_LAYOUT_14KEY),
         LayoutOption("笔画键盘", InputModeSwitcher.MASK_SKB_LAYOUT_STROKE),
         LayoutOption("英文键盘", InputModeSwitcher.MASK_SKB_LAYOUT_QWERTY_ABC),
     )
