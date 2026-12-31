@@ -1425,6 +1425,14 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
 
     private fun responseKeyEventInner(sKey: SoftKey) {
         val keyCode = sKey.code
+        // 【筛选方式=笔画】候选词模式下符号/标点区被 5 个笔画筛选键占住。
+        // 退格必须只退出候选词模式、让标点重新显示，绝不能顺手删掉正文里的字。
+        // 放在统一入口拦截（而不是只改 processInput），因为英文态、按键捕获态
+        // 也有各自的 deleteSurroundingText 分支，任何一条漏判都会造成「退出筛选 + 删一个字」。
+        if (keyCode == KeyEvent.KEYCODE_DEL && isStrokeFilterCandidateMode()) {
+            resetToIdleState()
+            return
+        }
         if (keyCode == KeyEvent.KEYCODE_SPACE || sKey.label == "cn" || sKey.label == "En" || sKey.labelSmall == "cn" || sKey.labelSmall == "En") {
             val metaState = InputModeSwitcher.mToggleStates.modifiers
             processKeyUp(KeyEvent(0, 0, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_SPACE, 0, metaState, 0, 0, KeyEvent.FLAG_SOFT_KEYBOARD))
@@ -1730,10 +1738,10 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
         return when {
             keyCode == KeyEvent.KEYCODE_DEL -> {
                 if (isStrokeFilterCandidateMode()) {
-                    // 【筛选方式=首笔画】有候选词时，符号/标点区域会被 5 个笔画筛选键占住。
-                    // 第一次点退格只退出候选词模式：清空编码、候选与笔画序列，让标点重新显示，
-                    // 绝不动输入框正文；再点一次退格才走下面原有分支真正删除正文。
-                    resetCandidateWindow()
+                    // 兜底：物理键盘 / 直接调用 processKeyUp 时不经过 responseKeyEventInner。
+                    // 同样只清空编码、候选与笔画序列让标点重新显示，不动输入框正文；
+                    // 状态清掉后判定转 false，再点一次退格才走下面原有分支真正删除正文。
+                    resetToIdleState()
                 } else if (!InputDispatcher.isFinish) {
                     InputDispatcher.deleteAction()
                     updateCandidate()
