@@ -46,7 +46,6 @@ class EnvironmentSingleton private constructor() {
     var heightForCandidatesArea = 0 // 候选词区域的高度
     var heightForComposing = 0 // 候选词拼音区域的高度
     var heightForCandidates = 0 // 候选词区域的高度
-    var heightForFullDisplayBar = 0 // 智能导航栏高度
     var heightForKeyboardMove = 0 // 悬浮键盘移动条高度
     var keyTextSize = 0 // 正常按键中文本的大小
     var keyTextSmallSize = 0 // 正常按键中文本的大小,小值
@@ -111,9 +110,6 @@ class EnvironmentSingleton private constructor() {
         val candidateSizePercent = prefs.candidateTextSize.getValue()
         val baseCandidateSp = DevicesUtils.px2sp((heightForCandidatesArea.toFloat() * 0.52f).toInt())
         candidateTextSize = baseCandidateSp * (candidateSizePercent / 100f)
-        // 优化条高度按设置的比例计算（默认 0.16，与原版固定值一致），并保证不小于 44dp
-        val barRatio = AppPrefs.getInstance().internal.fullDisplayBarHeightRatio.getValue()
-        heightForFullDisplayBar = (skbHeight * barRatio).toInt().coerceAtLeast(DevicesUtils.dip2px(44f))
         heightForKeyboardMove = (heightForCandidatesArea * 0.2f).toInt()
 
         val keyboardFontSizeRatio = prefs.keyboardFontSize.getValue()/100f
@@ -150,8 +146,7 @@ class EnvironmentSingleton private constructor() {
 
     val skbAreaHeight:Int
         get() = instance.inputAreaHeight + if(!instance.keyboardModeFloat) {
-            AppPrefs.getInstance().internal.keyboardBottomPadding.getValue() + instance.systemNavbarWindowsBottom +
-            if(AppPrefs.getInstance().internal.fullDisplayKeyboardEnable.getValue()) instance.heightForFullDisplayBar else 0
+            AppPrefs.getInstance().internal.keyboardBottomPadding.getValue() + instance.systemNavbarWindowsBottom
         } else instance.heightForKeyboardMove
 
     val leftMarginWidth:Int

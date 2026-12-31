@@ -23,8 +23,6 @@ import com.yuyan.imemodule.data.theme.ThemeManager
 object SchemePickerPopup {
 
     private var popup: PopupWindow? = null
-    /** 磨砂底要挂在键盘视图上，弱引用避免弹窗对象把键盘生命周期拉住 */
-    private var anchorRef: java.lang.ref.WeakReference<com.yuyan.imemodule.keyboard.InputView>? = null
 
     /**
      * 弹出方案选择框。
@@ -49,8 +47,6 @@ object SchemePickerPopup {
 
         val textColor = theme.keyTextColor
         val accentColor = theme.accentKeyBackgroundColor
-        // 背景模糊开启时：卡片用半透明遮罩 + 高光描边，下面再垫一层真实模糊（见 updatePopupGlassBlur）
-        val glass = com.yuyan.imemodule.utils.GlassPanel.spec(context)
 
         val titleView = TextView(context).apply {
             text = title
@@ -66,13 +62,8 @@ object SchemePickerPopup {
             setPadding(dp(20), dp(16), dp(20), dp(8))
             background = GradientDrawable().apply {
                 cornerRadius = dp(14).toFloat()
-                if (glass.active) {
-                    setColor(glass.maskColor)
-                    setStroke(dp(1), glass.highlightColor)
-                } else {
-                    setColor(theme.keyboardColor)
-                    setStroke(dp(1), (textColor and 0x00FFFFFF) or 0x33000000)
-                }
+                setColor(theme.keyboardColor)
+                setStroke(dp(1), (textColor and 0x00FFFFFF) or 0x33000000)
             }
             addView(titleView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
@@ -84,11 +75,7 @@ object SchemePickerPopup {
                 setColor(accentColor)
                 setStroke(dp(1), accentColor)
             } else {
-                // 磨砂底上不能用不透明按键色，否则会把模糊整块盖住
-                setColor(
-                    if (glass.active) (textColor and 0x00FFFFFF) or 0x1F000000
-                    else theme.keyBackgroundColor
-                )
+                setColor(theme.keyBackgroundColor)
                 setStroke(dp(1), (textColor and 0x00FFFFFF) or 0x26000000)
             }
         }
@@ -157,7 +144,7 @@ object SchemePickerPopup {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             elevation = dp(8).toFloat()
             // 点外部收起时也要把下面的磨砂底一起收掉
-            setOnDismissListener { clearGlassBackdrop() }
+            setOnDismissListener { }
         }
 
         // 摆到键盘上沿之上，不压键盘：先量出卡片高度，再按屏幕坐标定位
@@ -179,32 +166,8 @@ object SchemePickerPopup {
         val popupX = screenLeft - origin[0]
         val popupY = screenTop - origin[1]
         popup?.showAtLocation(anchor, Gravity.NO_GRAVITY, popupX, popupY)
-        lastPopupRect = android.graphics.Rect(
-            screenLeft - origin[0],
-            screenTop - origin[1],
-            screenLeft - origin[0] + popupWidth,
-            screenTop - origin[1] + cardHeight
-        )
-
-        if (glass.active) {
-            anchorRef = java.lang.ref.WeakReference(inputView)
-            lastPopupRect?.let { rect ->
-                val corner = (14 * anchor.resources.displayMetrics.density + 0.5f)
-                inputView?.updatePopupGlassBlur(rect, corner)
-            }
-        } else {
-            anchorRef = null
-            lastPopupRect = null
-        }
     }
 
-    private var lastPopupRect: android.graphics.Rect? = null
-
-    private fun clearGlassBackdrop() {
-        anchorRef?.get()?.updatePopupGlassBlur(null)
-        anchorRef = null
-        lastPopupRect = null
-    }
 
     /** 收起弹窗（切换面板重建、键盘收起时调用） */
     fun dismiss() {
@@ -214,6 +177,5 @@ object SchemePickerPopup {
             e.printStackTrace()
         }
         popup = null
-        clearGlassBackdrop()
     }
 }

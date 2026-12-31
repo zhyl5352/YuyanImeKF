@@ -93,18 +93,6 @@ class ImeSettingsFragment : CsPreferenceFragment() {
                     R.id.keyboardSettingFragment,
                 )
                 addDestinationPreference(
-                    R.string.full_display_keyboard,
-                    "底部边距与全面屏适配",
-                    R.drawable.ic_menu_keyboard_full,
-                    R.id.fullDisplayKeyboardFragment,
-                )
-                addDestinationPreference(
-                    R.string.keyboard_blur_title,
-                    "键盘背景高斯模糊与透明度设置",
-                    R.drawable.ic_menu_wallpaper,
-                    R.id.keyboardBlurFragment,
-                )
-                addDestinationPreference(
                     "按键客制化",
                     "单个按键上滑符号、手势与外观独立定制",
                     R.drawable.ic_menu_custom,

@@ -59,7 +59,7 @@ object DictImporter {
     }
 
     /**
-     * 导入外部词库文件（支持 .scel, .qcel, .bdict, .qpyd, .txt, .uw, .csv, .zip）
+     * 导入外部词库文件（支持 .scel, .qcel, .bdict, .qpyd, .dict(fcitx5), .dict.yaml(rime), .txt, .uw, .csv, .zip）
      */
     suspend fun importFromFile(
         context: Context,
@@ -77,6 +77,16 @@ object DictImporter {
                     input.copyTo(output, bufferSize = 65536)
                 }
             } ?: throw IllegalArgumentException("无法打开输入文件")
+
+            // 1.5 fcitx5/libime .dict 词库：流式解析分批入库，避免 150 万词条对象撑爆内存
+            if (FcitxDictParser.isFcitxDictFile(destFile)) {
+                return@runCatching importFcitxDict(context, fileName, destFile)
+            }
+
+            // 1.6 rime 拼音词库 .dict.yaml（雾凇拼音等）：同样流式解析分批入库，避免 55 万词条整表驻留内存
+            if (YamlDictParser.isYamlDictFile(fileName) || YamlDictParser.looksLikeYamlContent(destFile)) {
+                return@runCatching importYamlDict(fileName, destFile)
+            }
 
             val bytes = destFile.readBytes()
             if (bytes.size < 4) {
@@ -136,9 +146,94 @@ object DictImporter {
         }
     }
 
+    private fun importFcitxDict(context: Context, fileName: String, file: File): ImportResult {
+        val dao = DataBaseKT.instance.userWordDao()
+        val tempFile = File(context.cacheDir, "fcitx_dict_trie.tmp")
+        var importedCount = 0
+        DataBaseKT.instance.runInTransaction {
+            dao.deleteByFileName(fileName)
+            FcitxDictParser.parseFile(file, tempFile) { batch ->
+                val words = ArrayList<UserWord>(batch.size)
+                for ((word, pinyin, freq) in batch) {
+                    if (word.isBlank() || !ScelParser.isAcceptableWord(word) || pinyin.isBlank()) continue
+                    val head = pinyin.split(' ').joinToString("") { it.take(1) }
+                    words.add(
+                        UserWord(
+                            word = word,
+                            pinyin = pinyin,
+                            pinyinHead = head,
+                            t9 = UserWordManager.wordToT9Key(pinyin),
+                            frequency = freq,
+                            fileName = fileName
+                        )
+                    )
+                }
+                if (words.isNotEmpty()) {
+                    words.chunked(1000).forEach { dao.insertAll(it) }
+                    importedCount += words.size
+                }
+            }
+        }
+        if (importedCount > 0) {
+            UserWordManager.syncCustomPhraseFile()
+            com.yuyan.inputmethod.CustomEngine.clearCache()
+        }
+        return ImportResult(
+            totalInFile = importedCount,
+            newlyImportedCount = importedCount,
+            existingCount = 0
+        )
+    }
+
+    private fun importYamlDict(fileName: String, file: File): ImportResult {
+        val dao = DataBaseKT.instance.userWordDao()
+        var importedCount = 0
+        DataBaseKT.instance.runInTransaction {
+            dao.deleteByFileName(fileName)
+            YamlDictParser.parseFile(file, fileName) { batch ->
+                if (batch.isNotEmpty()) {
+                    batch.chunked(1000).forEach { dao.insertAll(it) }
+                    importedCount += batch.size
+                }
+            }
+        }
+        if (importedCount > 0) {
+            UserWordManager.syncCustomPhraseFile()
+            com.yuyan.inputmethod.CustomEngine.clearCache()
+        }
+        return ImportResult(
+            totalInFile = importedCount,
+            newlyImportedCount = importedCount,
+            existingCount = 0
+        )
+    }
+
     fun parseDictBytes(fileName: String, bytes: ByteArray): List<UserWord> {
         val lowerName = fileName.lowercase()
         if (bytes.size < 4) return emptyList()
+
+        // rime .dict.yaml（雾凇拼音等）文本词库
+        if (YamlDictParser.isYamlDictFile(fileName)) {
+            return YamlDictParser.parseBytes(fileName, bytes)
+        }
+
+        // fcitx5/libime .dict 二进制词库
+        if (FcitxDictParser.isFcitxDict(bytes)) {
+            val entries = FcitxDictParser.parseBytes(fileName, bytes)
+            if (entries.isNotEmpty()) {
+                return entries.map { (word, pinyin, freq) ->
+                    val head = pinyin.split(' ').joinToString("") { it.take(1) }
+                    UserWord(
+                        word = word,
+                        pinyin = pinyin,
+                        pinyinHead = head,
+                        t9 = UserWordManager.wordToT9Key(pinyin),
+                        frequency = freq,
+                        fileName = fileName
+                    )
+                }
+            }
+        }
 
         // 1. 检查是否为 Zip 压缩包 (PK\x03\x04)
         if (bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte() && bytes[2] == 0x03.toByte() && bytes[3] == 0x04.toByte()) {

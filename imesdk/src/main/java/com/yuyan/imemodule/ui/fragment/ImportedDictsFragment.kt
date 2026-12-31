@@ -120,9 +120,27 @@ class ImportedDictsFragment : CsPreferenceFragment() {
 
                 addPreference(
                     "支持的本地词库格式与规则",
-                    "支持搜狗 .scel/.bin、百度 .bdict/.txt、QQ .qcel/.txt 等拼音词库；.txt 按内容识别。导入后自动生成派生词库，不改动原方案文件。",
+                    "支持搜狗 .scel/.bin、百度 .bdict/.txt、QQ .qcel/.txt、fcitx5 .dict、雾凇拼音 .dict.yaml 等拼音词库；.txt 按内容识别。导入后自动生成派生词库，不改动原方案文件。",
                     R.drawable.ic_menu_feedback
                 )
+
+                addPreference(
+                    "自建拼音词库",
+                    "https://github.com/wuhgit/CustomPinyinDictionary",
+                    R.drawable.ic_menu_phrases
+                ) {
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/wuhgit/CustomPinyinDictionary"))
+                    runCatching { startActivity(intent) }
+                }
+
+                addPreference(
+                    "雾凇拼音词库",
+                    "https://github.com/iDvel/rime-ice/tree/main/cn_dicts",
+                    R.drawable.ic_menu_phrases
+                ) {
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/iDvel/rime-ice/tree/main/cn_dicts"))
+                    runCatching { startActivity(intent) }
+                }
 
                 addPreference(
                     "搜狗输入法细胞词库",
@@ -176,13 +194,15 @@ class ImportedDictsFragment : CsPreferenceFragment() {
                             fileName.lowercase().endsWith(".scel") -> "搜狗细胞词库"
                             fileName.lowercase().endsWith(".qcel") -> "QQ分类词库"
                             fileName.lowercase().endsWith(".bdict") -> "百度官方词库"
+                            fileName.lowercase().endsWith(".dict") -> "fcitx5 词库"
+                            fileName.lowercase().endsWith(".yaml") || fileName.lowercase().endsWith(".yml") -> "雾凇拼音词库"
                             else -> "扩展文本词库"
                         }
 
                         // 高精解析二进制 Header 提取内置真实名称与分类标签
                         val (extractedHeaderName, categoryTag) = getHeaderMetaForFile(ctx, fileName)
                         val headerDictName = extractedHeaderName.ifBlank {
-                            fileName.removeSuffix(".scel").removeSuffix(".qcel").removeSuffix(".bdict").removeSuffix(".txt")
+                            fileName.removeSuffix(".scel").removeSuffix(".qcel").removeSuffix(".bdict").removeSuffix(".dict").removeSuffix(".yaml").removeSuffix(".yml").removeSuffix(".txt")
                         }
                         val samplesStr = if (samples.isNotEmpty()) samples.joinToString("、") else ""
                         val fileSizeStr = getDictFileSizeStr(ctx, fileName, count)
@@ -201,8 +221,10 @@ class ImportedDictsFragment : CsPreferenceFragment() {
                             onToggle = { checked ->
                                 dao.setDictEnabled(dbQueryName, checked)
                                 lifecycleScope.launch(Dispatchers.IO) {
-                                    if (checked) {
+                                    if (checked && !fileName.lowercase().endsWith(".dict") &&
+                                        !fileName.lowercase().endsWith(".yaml") && !fileName.lowercase().endsWith(".yml")) {
                                         // 重新刷新并提取全量词条（包含 Header 描述区域词汇）
+                                        // fcitx5 .dict（百万级）/ rime .dict.yaml（几十万级）导入时已完整入库，启用时不再重复解析
                                         val savedFile = File(DictImporter.getImportedDictsDir(ctx), fileName)
                                         if (savedFile.exists()) {
                                             val bytes = savedFile.readBytes()

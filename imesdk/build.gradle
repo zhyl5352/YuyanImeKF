@@ -87,6 +87,7 @@ dependencies {
 
     implementation 'com.github.open-android:pinyin4j:2.5.0'
     implementation 'org.apache.commons:commons-compress:1.26.1'
+    implementation 'io.airlift:aircompressor:0.27'
 
     kapt 'com.alibaba:arouter-compiler:1.5.2'
     implementation 'com.alibaba:arouter-api:1.5.2'

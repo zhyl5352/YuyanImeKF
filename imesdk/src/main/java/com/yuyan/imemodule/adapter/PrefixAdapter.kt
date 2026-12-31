@@ -376,11 +376,7 @@ class PrefixAdapter(
         }
 
     /** 与 TextKeyboard 一致的按键透明度换算，保证顶筛胶囊和其它按键同步 */
-    private fun applyKeyAlpha(color: Int): Int {
-        val factor = com.yuyan.imemodule.prefs.AppPrefs.getInstance().keyboardBlur.keyAlpha.getValue() / 100f
-        val a = (android.graphics.Color.alpha(color) * factor).toInt().coerceIn(0, 255)
-        return android.graphics.Color.argb(a, android.graphics.Color.red(color), android.graphics.Color.green(color), android.graphics.Color.blue(color))
-    }
+    private fun applyKeyAlpha(color: Int): Int = color
 
     inner class SymbolTypeHolder(view: View) : RecyclerView.ViewHolder(view) {
         var tvSymbolType: AutoScaleTextView = view.findViewById(android.R.id.text1)

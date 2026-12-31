@@ -133,7 +133,6 @@ open class BaseContainer(@JvmField val mContext: Context, @JvmField val inputVie
                 initialTouchY = event.rawY
                 mSkbRootHeight = inputView.mSkbRoot.height
                 mSkbRootWidth = inputView.mSkbRoot.width
-                inputView.dismissBlurWindow()
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
@@ -163,13 +162,11 @@ open class BaseContainer(@JvmField val mContext: Context, @JvmField val inputVie
                     val targetView = if (EnvironmentSingleton.instance.keyboardModeFloat) inputView else inputView.mSkbRoot
                     targetView.setPadding(targetView.paddingLeft, targetView.paddingTop, targetView.paddingRight, bottomPaddingValue)
                 }
-                inputView.updateBlurWindow()
                 return true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 mRightPaddingKey.setValue(rightPaddingValue)
                 mBottomPaddingKey.setValue(bottomPaddingValue)
-                inputView.updateBlurWindow()
             }
         }
         return false

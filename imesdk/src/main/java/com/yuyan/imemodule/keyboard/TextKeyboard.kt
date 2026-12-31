@@ -133,18 +133,7 @@ open class TextKeyboard(context: Context?) : BaseKeyboardView(context){
         invalidateView()
         invalidate()
     }
-    private val keyAlphaChangeListener = com.yuyan.imemodule.view.preference.ManagedPreference.OnChangeListener<Int> { _, _ ->
-        mBuffer = null
-        mKeyboardChanged = true
-        invalidateView()
-        invalidate()
-    }
-
-    private fun applyKeyAlpha(color: Int): Int {
-        val alphaFactor = AppPrefs.getInstance().keyboardBlur.keyAlpha.getValue() / 100f
-        val a = (Color.alpha(color) * alphaFactor).toInt().coerceIn(0, 255)
-        return Color.argb(a, Color.red(color), Color.green(color), Color.blue(color))
-    }
+    private fun applyKeyAlpha(color: Int): Int = color
 
     /**
      * 构造方法
@@ -736,16 +725,10 @@ open class TextKeyboard(context: Context?) : BaseKeyboardView(context){
                 mSharedCapDrawable.setBounds(left, top, right, bottom - shadowDepth)
                 mSharedCapDrawable.draw(canvas)
             } else {
-                val isBlurActive = AppPrefs.getInstance().internal.keyboardBlurEnable.getValue() && ThemeManager.isBlurAllowed(mActiveTheme)
                 mSharedCapDrawable.shape = GradientDrawable.RECTANGLE
                 mSharedCapDrawable.cornerRadii = radii
                 mSharedCapDrawable.setColor(background)
-                if (isBlurActive) {
-                    val strokeColor = if (mActiveTheme.isDark) 0x1AFFFFFF.toInt() else 0x12000000.toInt()
-                    mSharedCapDrawable.setStroke(dp(1), strokeColor)
-                } else {
-                    mSharedCapDrawable.setStroke(0, 0)
-                }
+                mSharedCapDrawable.setStroke(0, 0)
                 mSharedCapDrawable.setBounds(left, top, right, bottom)
                 mSharedCapDrawable.draw(canvas)
             }
@@ -1209,7 +1192,6 @@ open class TextKeyboard(context: Context?) : BaseKeyboardView(context){
         prefs.keyboardFontWeight.registerOnChangeListener(fontWeightChangeListener)
         prefs.keyBorder.registerOnChangeListener(keyBorderChangeListener)
         prefs.keyShadow.registerOnChangeListener(keyShadowChangeListener)
-        AppPrefs.getInstance().keyboardBlur.keyAlpha.registerOnChangeListener(keyAlphaChangeListener)
     }
 
     override fun onDetachedFromWindow() {
@@ -1218,7 +1200,6 @@ open class TextKeyboard(context: Context?) : BaseKeyboardView(context){
         prefs.keyboardFontWeight.unregisterOnChangeListener(fontWeightChangeListener)
         prefs.keyBorder.unregisterOnChangeListener(keyBorderChangeListener)
         prefs.keyShadow.unregisterOnChangeListener(keyShadowChangeListener)
-        AppPrefs.getInstance().keyboardBlur.keyAlpha.unregisterOnChangeListener(keyAlphaChangeListener)
         closing()
     }
 

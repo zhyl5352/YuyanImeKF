@@ -873,7 +873,7 @@ class CustomThemeActivity : AppCompatActivity() {
                     val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
                     if (bytes != null && isSrcImageFileInitialized()) {
                         srcImageFile.writeBytes(bytes)
-                        val totalH = EnvironmentSingleton.instance.inputAreaHeight + EnvironmentSingleton.instance.heightForFullDisplayBar + dp(12)
+                        val totalH = EnvironmentSingleton.instance.inputAreaHeight + dp(12)
                         launchCrop(EnvironmentSingleton.instance.skbWidth, totalH)
                     }
                 }
@@ -899,7 +899,7 @@ class CustomThemeActivity : AppCompatActivity() {
                 changeWallpaperImageLauncher.launch("image/*")
             }
             val btnReCrop = createRoundedRectButton("✂️ 重新截取") {
-                val totalH = EnvironmentSingleton.instance.inputAreaHeight + EnvironmentSingleton.instance.heightForFullDisplayBar + dp(12)
+                val totalH = EnvironmentSingleton.instance.inputAreaHeight + dp(12)
                 backgroundStates.launchCrop(EnvironmentSingleton.instance.skbWidth, totalH)
             }
 
@@ -1399,7 +1399,7 @@ class CustomThemeActivity : AppCompatActivity() {
                 }
             }
             cropLabel.setOnClickListener {
-                val totalH = EnvironmentSingleton.instance.inputAreaHeight + EnvironmentSingleton.instance.heightForFullDisplayBar + dp(12)
+                val totalH = EnvironmentSingleton.instance.inputAreaHeight + dp(12)
                 launchCrop(EnvironmentSingleton.instance.skbWidth, totalH)
             }
             variantLabel.setOnClickListener {
@@ -1445,7 +1445,7 @@ class CustomThemeActivity : AppCompatActivity() {
         if (newCreated) {
             cropLabel.visibility = View.GONE
             whenHasBackground {
-                val totalH = EnvironmentSingleton.instance.inputAreaHeight + EnvironmentSingleton.instance.heightForFullDisplayBar + dp(12)
+                val totalH = EnvironmentSingleton.instance.inputAreaHeight + dp(12)
                 launchCrop(EnvironmentSingleton.instance.skbWidth, totalH)
             }
         } else {

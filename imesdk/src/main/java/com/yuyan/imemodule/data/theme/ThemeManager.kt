@@ -57,12 +57,6 @@ object ThemeManager {
         activeTheme = evaluateActiveTheme()
     }
 
-    fun isBlurAllowed(theme: Theme = activeTheme): Boolean {
-        val isBdsSkin = com.yuyan.imemodule.data.theme.bds.BdsSkinRepository.hasSkin(theme.name)
-        val hasWallpaper = theme.backgroundImage != null || theme.keyboardResources != 0
-        return !isBdsSkin && !hasWallpaper
-    }
-
     /**
      * [backing property](https://kotlinlang.org/docs/properties.html#backing-properties)
      * of [activeTheme]; holds the [Theme] object currently in use
@@ -73,11 +67,6 @@ object ThemeManager {
         get() = if (::_activeTheme.isInitialized) _activeTheme else evaluateActiveTheme()
         set(value) {
             _activeTheme = value
-            try {
-                if (!isBlurAllowed(value)) {
-                    AppPrefs.getInstance().internal.keyboardBlurEnable.setValue(false)
-                }
-            } catch (_: Throwable) {}
             fireChange()
         }
 
@@ -180,11 +169,6 @@ object ThemeManager {
             prefs.normalModeTheme
         }.getValue()
 
-        try {
-            if (!isBlurAllowed(theme)) {
-                AppPrefs.getInstance().internal.keyboardBlurEnable.setValue(false)
-            }
-        } catch (_: Throwable) {}
         return theme
     }
 

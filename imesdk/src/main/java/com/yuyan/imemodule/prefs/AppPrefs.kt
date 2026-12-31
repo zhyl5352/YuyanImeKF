@@ -9,17 +9,13 @@ import androidx.preference.PreferenceManager
 import com.yuyan.imemodule.R
 import com.yuyan.imemodule.application.Launcher
 import com.yuyan.imemodule.application.CustomConstant
-import com.yuyan.imemodule.data.theme.ThemeManager
 import com.yuyan.imemodule.manager.InputModeSwitcher
 import com.yuyan.imemodule.prefs.behavior.ChineseAssociationMode
 import com.yuyan.imemodule.prefs.behavior.ChineseCharFilterMode
 import com.yuyan.imemodule.prefs.behavior.ComposingDisplayMode
 import com.yuyan.imemodule.prefs.behavior.DoublePinyinSchemaMode
 import com.yuyan.imemodule.prefs.behavior.FilterMode
-import com.yuyan.imemodule.prefs.behavior.FullDisplayCenterMode
-import com.yuyan.imemodule.prefs.behavior.FullDisplayKeyMode
 import com.yuyan.imemodule.prefs.behavior.HalfWidthSymbolsMode
-import com.yuyan.imemodule.prefs.behavior.KeyboardBlurStyle
 import com.yuyan.imemodule.prefs.behavior.KeyboardOneHandedMod
 import com.yuyan.imemodule.prefs.behavior.KeyboardSymbolSlideUpMod
 import com.yuyan.imemodule.prefs.behavior.Lx17PrefixMode
@@ -52,11 +48,6 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
         val clipboardUpdateTime = long("clipboard_update_time", 0)     //剪切板更新时间
         val clipboardUpdateContent = string("clipboard_update_content","")     //剪切板更新内容
         val clipboardSuggestShownTime = long("clipboard_suggest_shown_time", 0)     //剪切板联想已展示内容的复制时间水位
-        val fullDisplayKeyboardEnable = bool("full_display_keyboard_enable", false)     //全面屏键盘优化，默认开启普通键盘
-        val fullDisplayKeyModeLeft = string("full_display_key_mode_left", FullDisplayKeyMode.SwitchIme.name)     //全面屏键盘优化:左键盘
-        val fullDisplayKeyModeRight = string("full_display_key_mode_right", FullDisplayKeyMode.Clipboard.name)     //全面屏键盘优化：右键盘
-        val fullDisplayCenterMode = string("full_display_center_mode", FullDisplayCenterMode.MoveCursor.name)     //全面屏键盘优化：中间区域
-        val fullDisplayBarHeightRatio = float("full_display_bar_height_ratio", 0.16f)     //全面屏键盘优化：优化条高度比例
 
         val soundOnKeyPress = int("key_press_vibration_amplitude",0)     //按键音量
         val keyPressVolume = int("key_press_sound_volume_percentage", 80) // 按键音量 1-100%
@@ -89,14 +80,6 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
 
         val windowCornerRadiusDp = int("window_corner_radius_dp", 16)
 
-        val keyboardBlurEnable = bool("keyboard_blur_enable", false)
-        val keyboardBlurStyle = stringLike("keyboard_blur_style", KeyboardBlurStyle, KeyboardBlurStyle.DEFAULT)
-        val keyboardBlurRadius = int("keyboard_blur_radius", 30)
-        val keyboardBlurAlpha = int("keyboard_blur_alpha", 60)
-        val keyboardBlurAlphaLight = int("keyboard_blur_alpha_light", 60)
-        val keyboardBlurAlphaDark = int("keyboard_blur_alpha_dark", 60)
-        val keyboardBlurHighlightEnable = bool("keyboard_blur_highlight_enable", true)
-        val keyboardBlurHighlightAlpha = int("keyboard_blur_highlight_alpha", 30)
 
         // ===== 触摸特效：键缝光效 =====
         val touchGlowEnable = bool("touch_glow_enable", false)          // 是否启用键缝光效（默认关，用户手动开）
@@ -480,104 +463,6 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
         ) { clipboardListening.getValue() && clipboardSuggestion.getValue() }
     }
 
-    inner class KeyboardBlur : ManagedPreferenceCategory(R.string.keyboard_blur_title, sharedPreferences) {
-        val categoryBlur = category(R.string.keyboard_blur_title)
-        val keyboardBlurEnable = switch(
-            R.string.keyboard_blur_enable_title,
-            "keyboard_blur_enable",
-            false,
-            R.string.keyboard_blur_enable_summary,
-            enableUiOn = {
-                com.yuyan.imemodule.data.theme.ThemeManager.isBlurAllowed()
-            }
-        )
-        val keyboardBlurStyle = segmentedList(
-            R.string.keyboard_blur_style_title,
-            "keyboard_blur_style",
-            KeyboardBlurStyle.DEFAULT,
-            KeyboardBlurStyle,
-            listOf(
-                KeyboardBlurStyle.DEFAULT,
-                KeyboardBlurStyle.GLASS,
-                KeyboardBlurStyle.SOFT_GLASS,
-                KeyboardBlurStyle.HYPEROS_FROST,
-                KeyboardBlurStyle.COLOROS_MATERIAL,
-                KeyboardBlurStyle.CUSTOM,
-            ),
-            listOf(
-                R.string.keyboard_blur_style_default,
-                R.string.keyboard_blur_style_glass,
-                R.string.keyboard_blur_style_soft_glass,
-                R.string.keyboard_blur_style_hyperos_frost,
-                R.string.keyboard_blur_style_coloros_material,
-                R.string.keyboard_blur_style_custom,
-            ),
-            // 风格全名带品牌英文，胶囊上给短名，全名放标题下面
-            chipLabels = listOf(
-                R.string.keyboard_blur_style_default_short,
-                R.string.keyboard_blur_style_glass_short,
-                R.string.keyboard_blur_style_soft_glass_short,
-                R.string.keyboard_blur_style_hyperos_frost_short,
-                R.string.keyboard_blur_style_coloros_material_short,
-                R.string.keyboard_blur_style_custom_short,
-            ),
-            detailInSummary = true
-        ) { keyboardBlurEnable.getValue() }
-
-        val keyboardBlurRadius = int(
-            R.string.keyboard_blur_radius_title,
-            "keyboard_blur_radius",
-            30,
-            5,
-            100,
-            "dp",
-        ) { keyboardBlurEnable.getValue() && keyboardBlurStyle.getValue() == KeyboardBlurStyle.CUSTOM }
-
-        val keyboardBlurAlphaLight = int(
-            R.string.keyboard_blur_alpha_light_title,
-            "keyboard_blur_alpha_light",
-            60,
-            0,
-            100,
-            "%",
-        ) { keyboardBlurEnable.getValue() && keyboardBlurStyle.getValue() == KeyboardBlurStyle.CUSTOM }
-
-        val keyboardBlurAlphaDark = int(
-            R.string.keyboard_blur_alpha_dark_title,
-            "keyboard_blur_alpha_dark",
-            60,
-            0,
-            100,
-            "%",
-        ) { keyboardBlurEnable.getValue() && keyboardBlurStyle.getValue() == KeyboardBlurStyle.CUSTOM }
-
-        val keyboardBlurHighlightEnable = switch(
-            R.string.keyboard_blur_highlight_enable_title,
-            "keyboard_blur_highlight_enable",
-            true,
-            R.string.keyboard_blur_highlight_enable_summary,
-        ) { keyboardBlurEnable.getValue() && keyboardBlurStyle.getValue() == KeyboardBlurStyle.CUSTOM }
-
-        val keyboardBlurHighlightAlpha = int(
-            R.string.keyboard_blur_highlight_alpha_title,
-            "keyboard_blur_highlight_alpha",
-            30,
-            0,
-            100,
-            "%",
-        ) { keyboardBlurEnable.getValue() && keyboardBlurStyle.getValue() == KeyboardBlurStyle.CUSTOM && keyboardBlurHighlightEnable.getValue() }
-
-        val categoryKeySetting = category(R.string.keyboard_key_setting_title)
-        val keyAlpha = int(
-            R.string.keyboard_key_alpha_title,
-            "keyboard_key_alpha",
-            100,
-            0,
-            100,
-            "%"
-        )
-    }
-
     private val providers = mutableListOf<ManagedPreferenceProvider>()
 
     fun <T : ManagedPreferenceProvider> registerProvider(
@@ -597,7 +482,6 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
     val input = Input().register()
     val clipboard = Clipboard().register()
     val keyboardSetting = KeyboardSetting().register()
-    val keyboardBlur = KeyboardBlur().register()
     val other = Other().register()
 
     private val onSharedPreferenceChangeListener =
@@ -623,9 +507,6 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
                 pref.putValueTo(this@edit)
             }
             keyboardSetting.managedPreferences.forEach { (_, pref) ->
-                pref.putValueTo(this@edit)
-            }
-            keyboardBlur.managedPreferences.forEach { (_, pref) ->
                 pref.putValueTo(this@edit)
             }
             other.managedPreferences.forEach { (_, pref) ->

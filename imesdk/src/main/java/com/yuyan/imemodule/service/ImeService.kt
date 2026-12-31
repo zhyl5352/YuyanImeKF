@@ -335,7 +335,6 @@ class ImeService : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
         } catch (e: Exception) {
             android.util.Log.w("ImeLifecycle", "Failed to release keyboard manager", e)
         }
-        com.yuyan.imemodule.service.ImeGlassBlurWindow.dismissGlobal()
 
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
         store.clear()
@@ -546,7 +545,6 @@ class ImeService : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
     override fun onWindowShown() {
         if (::mInputView.isInitialized) {
             mInputView.onWindowShown()
-            (mInputView as? com.yuyan.imemodule.keyboard.InputView)?.updateBlurWindow()
         }
         super.onWindowShown()
     }
@@ -554,7 +552,6 @@ class ImeService : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
     override fun onWindowHidden() {
         if (::mInputView.isInitialized) {
             mInputView.onWindowHidden()
-            (mInputView as? com.yuyan.imemodule.keyboard.InputView)?.dismissBlurWindow()
         }
         super.onWindowHidden()
     }

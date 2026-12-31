@@ -758,28 +758,7 @@ internal class CropOverlayView @JvmOverloads constructor(
         CropShape.RECTANGLE_HORIZONTAL_ONLY,
         CropShape.RECTANGLE,
         -> {
-          val env = EnvironmentSingleton.instance
-          val hMain = (env.skbHeight + env.heightForCandidatesArea).toFloat()
-          val hFull = env.heightForFullDisplayBar.toFloat()
-
-          if (hFull > 0 && hMain > 0) {
-            val ratioMain = hMain / (hMain + hFull)
-            val mainBottomY = rect.top + rect.height() * ratioMain
-
-            // 1. 实线矩形框（代表主键盘区域：按键 + 候选词栏）
-            canvas.drawRect(rect.left, rect.top, rect.right, mainBottomY, mBorderPaint!!)
-
-            // 2. 虚线矩形框（代表全面屏多功能键盘下方延伸区域）
-            val dashedPath = Path().apply {
-              moveTo(rect.left, mainBottomY)
-              lineTo(rect.left, rect.bottom)
-              lineTo(rect.right, rect.bottom)
-              lineTo(rect.right, mainBottomY)
-            }
-            canvas.drawPath(dashedPath, mDashedBorderPaint)
-          } else {
-            canvas.drawRect(rect, mBorderPaint!!)
-          }
+          canvas.drawRect(rect, mBorderPaint!!)
         }
         // Draw circular crop window border
         CropShape.OVAL -> canvas.drawOval(rect, mBorderPaint!!)

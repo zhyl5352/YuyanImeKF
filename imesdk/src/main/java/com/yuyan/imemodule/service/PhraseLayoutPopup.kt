@@ -25,8 +25,6 @@ import com.yuyan.inputmethod.PhraseLayoutKey
 object PhraseLayoutPopup {
 
     private var popup: PopupWindow? = null
-    private var anchorRef: java.lang.ref.WeakReference<com.yuyan.imemodule.keyboard.InputView>? = null
-    private var lastPopupRect: android.graphics.Rect? = null
 
     fun show(
         anchor: View,
@@ -44,7 +42,6 @@ object PhraseLayoutPopup {
 
         val textColor = theme.keyTextColor
         val accentColor = theme.accentKeyBackgroundColor
-        val glass = com.yuyan.imemodule.utils.GlassPanel.spec(context)
 
         // 内存里的勾选态：true 表示该方案生效（未排除）
         val active = options.associateWith { it !in excluded }.toMutableMap()
@@ -72,13 +69,8 @@ object PhraseLayoutPopup {
             setPadding(dp(20), dp(16), dp(20), dp(10))
             background = GradientDrawable().apply {
                 cornerRadius = dp(14).toFloat()
-                if (glass.active) {
-                    setColor(glass.maskColor)
-                    setStroke(dp(1), glass.highlightColor)
-                } else {
-                    setColor(theme.keyboardColor)
-                    setStroke(dp(1), (textColor and 0x00FFFFFF) or 0x33000000)
-                }
+                setColor(theme.keyboardColor)
+                setStroke(dp(1), (textColor and 0x00FFFFFF) or 0x33000000)
             }
             addView(titleView)
             addView(contentView)
@@ -90,10 +82,7 @@ object PhraseLayoutPopup {
                 setColor(accentColor)
                 setStroke(dp(1), accentColor)
             } else {
-                setColor(
-                    if (glass.active) (textColor and 0x00FFFFFF) or 0x1F000000
-                    else theme.keyBackgroundColor
-                )
+                setColor(theme.keyBackgroundColor)
                 setStroke(dp(1), (textColor and 0x00FFFFFF) or 0x26000000)
             }
         }
@@ -169,7 +158,7 @@ object PhraseLayoutPopup {
             isFocusable = false
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             elevation = dp(8).toFloat()
-            setOnDismissListener { clearGlassBackdrop() }
+            setOnDismissListener { }
         }
 
         val metrics = anchor.resources.displayMetrics
@@ -189,26 +178,6 @@ object PhraseLayoutPopup {
         val popupX = screenLeft - origin[0]
         val popupY = screenTop - origin[1]
         popup?.showAtLocation(anchor, Gravity.NO_GRAVITY, popupX, popupY)
-        lastPopupRect = android.graphics.Rect(
-            popupX, popupY, popupX + popupWidth, popupY + cardHeight
-        )
-
-        if (glass.active) {
-            anchorRef = java.lang.ref.WeakReference(inputView)
-            lastPopupRect?.let { rect ->
-                val corner = (14 * anchor.resources.displayMetrics.density + 0.5f)
-                inputView?.updatePopupGlassBlur(rect, corner)
-            }
-        } else {
-            anchorRef = null
-            lastPopupRect = null
-        }
-    }
-
-    private fun clearGlassBackdrop() {
-        anchorRef?.get()?.updatePopupGlassBlur(null)
-        anchorRef = null
-        lastPopupRect = null
     }
 
     fun dismiss() {
@@ -218,6 +187,5 @@ object PhraseLayoutPopup {
             e.printStackTrace()
         }
         popup = null
-        clearGlassBackdrop()
     }
 }

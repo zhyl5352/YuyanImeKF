@@ -55,7 +55,6 @@ import com.yuyan.imemodule.manager.InputModeSwitcher
 import com.yuyan.imemodule.prefs.AppPrefs.Companion.getInstance
 import com.yuyan.imemodule.prefs.behavior.ChineseAssociationMode
 import com.yuyan.imemodule.prefs.behavior.FilterMode
-import com.yuyan.imemodule.prefs.behavior.KeyboardBlurStyle
 import com.yuyan.imemodule.prefs.behavior.KeyboardOneHandedMod
 import com.yuyan.imemodule.prefs.behavior.PopupMenuMode
 import com.yuyan.imemodule.prefs.behavior.SkbMenuMode
@@ -70,7 +69,6 @@ import com.yuyan.imemodule.utils.StringUtils
 import com.yuyan.imemodule.utils.clipboardManager
 import com.yuyan.imemodule.view.CandidatesBar
 import com.yuyan.imemodule.view.EditPhrasesView
-import com.yuyan.imemodule.view.FullDisplayKeyboardBar
 import com.yuyan.imemodule.view.popup.PopupComponent
 import com.yuyan.imemodule.view.preference.ManagedPreference
 import com.yuyan.inputmethod.CustomEngine
@@ -114,7 +112,6 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
     private var composingTagTextColor = Int.MIN_VALUE
     private lateinit var mRightPaddingKey: ManagedPreference.PInt
     private lateinit var mBottomPaddingKey: ManagedPreference.PInt
-    private var mFullDisplayKeyboardBar: FullDisplayKeyboardBar? = null
     /** 键缝光效：铺满整张键盘卡片的一层光斑（含候选工具栏、顶筛胶囊、按键区、底部横条） */
     private lateinit var mKeyGapGlow: KeyGapGlow
     private lateinit var mKeyGapGlowLayoutParams: RelativeLayout.LayoutParams
@@ -129,36 +126,8 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
 
     /** 切换输入框时清空删除历史，避免把上一个输入框删掉的字还原到新框 */
     fun clearDeletedTextHistory() = textBeforeCursors.clear()
-    private var imeGlassBlurWindow: com.yuyan.imemodule.service.ImeGlassBlurWindow? = null
-    private var blurListenersRegistered = false
-    /** 单手模式两侧圆形按钮各配一个独立模糊窗口，只罩住圆盘本身，不模糊整条侧栏 */
-    private val oneHandBlurWindows = mutableListOf<com.yuyan.imemodule.service.ImeGlassBlurWindow>()
-    /** 方案弹窗 / 键盘内轻提示各自的磨砂底：都只有自身大小，跟着面板位置贴着走 */
-    private var popupGlassBlurWindow: com.yuyan.imemodule.service.ImeGlassBlurWindow? = null
-    private var oneHandBlurLayoutHooked = false
-    /** 模糊开启时键盘卡片的遮罩色（含 alpha），圆形按钮取同款半透明底，让模糊透出来 */
-    private var blurMaskArgbForButtons: Int = 0
-    private var blurActiveForButtons: Boolean = false
-
-    private val blurThemeUpdateListener = ManagedPreference.OnChangeListener<Any> { _, _ ->
-        post {
-            updateTheme()
-            applyTopWindowCornerRadius()
-            updateBlurWindow()
-        }
-    }
-    private val blurUpdateListener = ManagedPreference.OnChangeListener<Any> { _, _ ->
-        post {
-            updateBlurWindow()
-        }
-    }
     private val cornerRadiusListener = ManagedPreference.OnChangeListener<Int> { _, _ ->
-        post {            applyTopWindowCornerRadius()
-            updateBlurWindow()
-        }
-    }
-    private val backgroundBlurLayoutChangeListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-        post { updateBlurWindow() }
+        post { applyTopWindowCornerRadius() }
     }
 
     init {
@@ -187,18 +156,6 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
         }
         initView(context)
         initKeyGapGlow()
-        mSkbRoot.findViewById<View>(R.id.v_background_blur)?.addOnLayoutChangeListener(backgroundBlurLayoutChangeListener)
-        mLlMainKeyboardCard.addOnLayoutChangeListener(backgroundBlurLayoutChangeListener)
-        imeGlassBlurWindow?.dispose()
-        imeGlassBlurWindow = com.yuyan.imemodule.service.ImeGlassBlurWindow(context) { this.rootView }
-    }
-
-    /** 按键不透明度变化后，顶筛胶囊等非 TextKeyboard 绘制的按键也要跟着重绘 */
-    private val keyAlphaListener = ManagedPreference.OnChangeListener<Int> { _, _ ->
-        post {
-            (KeyboardManager.instance.currentContainer as? com.yuyan.imemodule.keyboard.container.InputBaseContainer)?.updateSymbolListView()
-            updateOneHandButtonsTheme()
-        }
     }
 
     /** 键缝光效：铺满整张键盘卡片的一层，永远压在内容层下面（光只从键缝里透出） */
@@ -212,7 +169,7 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
             addRule(RelativeLayout.ALIGN_TOP, R.id.ll_foreground_content)
             addRule(RelativeLayout.ALIGN_BOTTOM, R.id.ll_foreground_content)
         }
-        // 背景模糊层是 0 号，光效层插在它上面、所有内容下面
+        // 背景层是 0 号，光效层插在它上面、所有内容下面
         card.addView(mKeyGapGlow, 1, mKeyGapGlowLayoutParams)
     }
 
@@ -239,45 +196,14 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
         }
     }
 
-    private fun registerBlurListeners() {
-        if (blurListenersRegistered) return
-        appPrefs.keyboardBlur.keyAlpha.registerOnChangeListener(keyAlphaListener)
-        appPrefs.internal.keyboardBlurEnable.registerOnChangeListener(blurThemeUpdateListener)
-        appPrefs.internal.keyboardBlurStyle.registerOnChangeListener(blurThemeUpdateListener)
-        appPrefs.internal.keyboardBlurRadius.registerOnChangeListener(blurUpdateListener)
-        appPrefs.internal.keyboardBlurAlpha.registerOnChangeListener(blurThemeUpdateListener)
-        appPrefs.internal.keyboardBlurAlphaLight.registerOnChangeListener(blurThemeUpdateListener)
-        appPrefs.internal.keyboardBlurAlphaDark.registerOnChangeListener(blurThemeUpdateListener)
-        appPrefs.internal.keyboardBlurHighlightEnable.registerOnChangeListener(blurUpdateListener)
-        appPrefs.internal.keyboardBlurHighlightAlpha.registerOnChangeListener(blurUpdateListener)
-        appPrefs.internal.windowCornerRadiusDp.registerOnChangeListener(cornerRadiusListener)
-        blurListenersRegistered = true
-    }
-
-    private fun unregisterBlurListeners() {
-        if (!blurListenersRegistered) return
-        appPrefs.internal.keyboardBlurEnable.unregisterOnChangeListener(blurThemeUpdateListener)
-        appPrefs.keyboardBlur.keyAlpha.unregisterOnChangeListener(keyAlphaListener)
-        appPrefs.internal.keyboardBlurStyle.unregisterOnChangeListener(blurThemeUpdateListener)
-        appPrefs.internal.keyboardBlurRadius.unregisterOnChangeListener(blurUpdateListener)
-        appPrefs.internal.keyboardBlurAlpha.unregisterOnChangeListener(blurThemeUpdateListener)
-        appPrefs.internal.keyboardBlurAlphaLight.unregisterOnChangeListener(blurThemeUpdateListener)
-        appPrefs.internal.keyboardBlurAlphaDark.unregisterOnChangeListener(blurThemeUpdateListener)
-        appPrefs.internal.keyboardBlurHighlightEnable.unregisterOnChangeListener(blurUpdateListener)
-        appPrefs.internal.keyboardBlurHighlightAlpha.unregisterOnChangeListener(blurUpdateListener)
-        appPrefs.internal.windowCornerRadiusDp.unregisterOnChangeListener(cornerRadiusListener)
-        blurListenersRegistered = false
-    }
-
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        registerBlurListeners()
-        updateBlurWindow()
+        appPrefs.internal.windowCornerRadiusDp.registerOnChangeListener(cornerRadiusListener)
     }
 
     override fun onDetachedFromWindow() {
-        dismissBlurWindow()
-        unregisterBlurListeners()
+        dismissTransientTip()
+        appPrefs.internal.windowCornerRadiusDp.unregisterOnChangeListener(cornerRadiusListener)
         super.onDetachedFromWindow()
     }
 
@@ -287,100 +213,6 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         super.onLayout(changed, l, t, r, b)
-        post {
-            updateBlurWindow()
-        }
-    }
-
-    fun updateBlurWindow() {
-        if (!isAttachedToWindow) return
-        val token = windowToken ?: return
-        val vBackgroundBlur: View = mSkbRoot.findViewById(R.id.v_background_blur)
-        val targetView = if (vBackgroundBlur.height > 0 && vBackgroundBlur.width > 0) vBackgroundBlur else mLlMainKeyboardCard
-        if (targetView.width <= 0 || targetView.height <= 0) return
-
-        val activeTheme = com.yuyan.imemodule.data.theme.ThemeManager.activeTheme
-        val enabled = appPrefs.internal.keyboardBlurEnable.getValue() &&
-            com.yuyan.imemodule.data.theme.ThemeManager.isBlurAllowed(activeTheme) &&
-            android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
-        val radiusPx = dp(appPrefs.internal.keyboardBlurRadius.getValue())
-        val cornerPx = dp(appPrefs.internal.windowCornerRadiusDp.getValue()).toFloat()
-        val location = IntArray(2)
-        targetView.getLocationInWindow(location)
-        val bounds = android.graphics.Rect(
-            location[0], location[1],
-            location[0] + targetView.width,
-            location[1] + targetView.height
-        )
-
-        imeGlassBlurWindow?.configure(enabled, radiusPx, cornerPx)
-        imeGlassBlurWindow?.setRegion(bounds)
-        imeGlassBlurWindow?.setVisible(enabled && token != null)
-        updateOneHandBlurWindows()
-    }
-
-    /**
-     * 单手模式两个圆形按钮的高斯模糊：每个按钮一个只有它自己大小的圆形模糊窗口，
-     * 这样只有圆盘内部是磨砂玻璃，侧栏空白区域保持原样。
-     */
-    fun updateOneHandBlurWindows() {
-        val blurEnabled = appPrefs.internal.keyboardBlurEnable.getValue() &&
-            com.yuyan.imemodule.data.theme.ThemeManager.isBlurAllowed(com.yuyan.imemodule.data.theme.ThemeManager.activeTheme) &&
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-        val holderReady = ::mOnehandHoderLayout.isInitialized &&
-            mOnehandHoderLayout.visibility == VISIBLE && isAttachedToWindow
-        if (!blurEnabled || !holderReady) {
-            oneHandBlurWindows.forEach { it.setVisible(false) }
-            return
-        }
-        val buttons = (0 until mOnehandHoderLayout.childCount)
-            .mapNotNull { mOnehandHoderLayout.getChildAt(it) as? ImageButton }
-            .filter { it.isShown && it.width > 0 && it.height > 0 }
-        if (buttons.isEmpty()) {
-            oneHandBlurWindows.forEach { it.setVisible(false) }
-            return
-        }
-        while (oneHandBlurWindows.size < buttons.size) {
-            oneHandBlurWindows.add(com.yuyan.imemodule.service.ImeGlassBlurWindow(context) { this.rootView })
-        }
-        val radiusPx = dp(appPrefs.internal.keyboardBlurRadius.getValue())
-        val loc = IntArray(2)
-        oneHandBlurWindows.forEachIndexed { index, window ->
-            val btn = buttons.getOrNull(index)
-            if (btn == null) {
-                window.setVisible(false)
-                return@forEachIndexed
-            }
-            btn.getLocationInWindow(loc)
-            val size = minOf(btn.width, btn.height)
-            window.configure(true, radiusPx, size / 2f)
-            window.setRegion(
-                android.graphics.Rect(loc[0], loc[1], loc[0] + size, loc[1] + size)
-            )
-            window.setVisible(true)
-        }
-    }
-
-    fun dismissBlurWindow() {
-        imeGlassBlurWindow?.dismiss()
-        dismissTransientTip()
-    }
-
-    /**
-     * 方案弹窗下面的磨砂底：面板自己画半透明遮罩，这里在它正下方开一个只有面板大小的模糊窗口，
-     * 模糊面板后面的界面内容——和键盘背景模糊用的是同一套 [com.yuyan.imemodule.service.ImeGlassBlurWindow]。
-     *
-     * @param bounds 面板在输入法窗口坐标系里的矩形，传 null 收起
-     * @param cornerPx 和面板一致的圆角，让模糊区域跟着卡片拐角
-     */
-    fun updatePopupGlassBlur(bounds: android.graphics.Rect?, cornerPx: Float = 0f) {
-        val window = popupGlassBlurWindow ?: if (bounds != null) {
-            com.yuyan.imemodule.service.ImeGlassBlurWindow(context) { this.rootView }
-                .also { popupGlassBlurWindow = it }
-        } else {
-            null
-        }
-        applyPanelGlassBlur(window, bounds, cornerPx)
     }
 
     /** 键盘主体在输入法窗口坐标系里的顶部坐标；键盘未布局时返回 0 */
@@ -400,26 +232,6 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
         }
         mSkbRoot.getLocationOnScreen(loc)
         return loc[1]
-    }
-
-    private fun applyPanelGlassBlur(
-        window: com.yuyan.imemodule.service.ImeGlassBlurWindow?,
-        bounds: android.graphics.Rect?,
-        cornerPx: Float
-    ) {
-        window ?: return
-        if (bounds == null || bounds.isEmpty) {
-            window.setVisible(false)
-            return
-        }
-        val spec = com.yuyan.imemodule.utils.GlassPanel.spec(context)
-        if (!spec.active) {
-            window.setVisible(false)
-            return
-        }
-        window.configure(true, spec.blurRadiusPx, cornerPx)
-        window.setRegion(bounds)
-        window.setVisible(true)
     }
 
     fun showComposingTag(text: String) {
@@ -462,7 +274,6 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
         val theme = com.yuyan.imemodule.data.theme.ThemeManager.activeTheme
         val density = resources.displayMetrics.density
         fun dp2(value: Int): Int = (value * density + 0.5f).toInt()
-        val glass = com.yuyan.imemodule.utils.GlassPanel.spec(context)
 
         val probe = transientTipProbe ?: TextView(context).apply {
             setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14f)
@@ -510,10 +321,9 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
             text = text,
             bounds = bounds,
             textColor = theme.keyTextColor,
-            fillColor = if (glass.active) glass.maskColor else theme.keyboardColor,
-            strokeColor = if (glass.active) glass.highlightColor
-            else (theme.keyTextColor and 0x00FFFFFF) or 0x33000000,
-            blurRadiusPx = if (glass.active) glass.blurRadiusPx else 0,
+            fillColor = theme.keyboardColor,
+            strokeColor = (theme.keyTextColor and 0x00FFFFFF) or 0x33000000,
+            blurRadiusPx = 0,
             cornerPx = dp2(14).toFloat()
         )
 
@@ -623,12 +433,6 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
                 }
             }
             updateOneHandButtonsTheme()
-            if (!oneHandBlurLayoutHooked) {
-                oneHandBlurLayoutHooked = true
-                mOnehandHoderLayout.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-                    updateOneHandBlurWindows()
-                }
-            }
         } else {
             updateOneHandButtonsTheme()
         }
@@ -730,11 +534,6 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
             if (env.systemNavbarWindowsBottom <= 0 && fallbackNav > 0) {
                 env.systemNavbarWindowsBottom = fallbackNav
             }
-            val fullDisplayEnable = appPrefs.internal.fullDisplayKeyboardEnable.getValue()
-            if (fullDisplayEnable && !env.isLandscape) {
-                mFullDisplayKeyboardBar = FullDisplayKeyboardBar(context, this)
-                mLlKeyboardBottomHolder.addView(mFullDisplayKeyboardBar)
-            }
             // 统一走 updateBottomHolderHeight，保证把系统 IME 导航栏按钮条的高度算进去
             updateBottomHolderHeight()
             bottomPadding = 0
@@ -744,11 +543,10 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
             // 百度皮肤：卡片铺到屏幕底，12dp 安全边距改由 ll_foreground_content
             // 内部 padding 承担，这样背景到边、按键仍留在边距以上。
             val bdsTheme = BdsSkinRepository.hasSkin(ThemeManager.activeTheme.name)
-            val isBlurEnabled = appPrefs.internal.keyboardBlurEnable.getValue() && ThemeManager.isBlurAllowed(ThemeManager.activeTheme)
-            mSkbRoot.bottomPadding = if (bdsTheme || isBlurEnabled) 0 else mBottomPaddingKey.getValue()
+            mSkbRoot.bottomPadding = if (bdsTheme) 0 else mBottomPaddingKey.getValue()
             mSkbRoot.rightPadding = mRightPaddingKey.getValue()
             val autoPaddingDp = getAutoKeyboardBottomPaddingDp()
-            val bottomPaddingDp = if ((bdsTheme || isBlurEnabled) && autoPaddingDp == 0 && env.systemNavbarWindowsBottom <= 0) {
+            val bottomPaddingDp = if (bdsTheme && autoPaddingDp == 0 && env.systemNavbarWindowsBottom <= 0) {
                 mBottomPaddingKey.getValue()
             } else {
                 autoPaddingDp
@@ -757,7 +555,6 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
         }
         KeyboardManager.instance.switchKeyboard()
         applyTopWindowCornerRadius()
-        post { updateBlurWindow() }
     }
 
     private fun getAutoKeyboardBottomPaddingDp(): Int {
@@ -792,9 +589,8 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
         val activeTheme = ThemeManager.activeTheme
         val radiusDp = appPrefs.internal.windowCornerRadiusDp.getValue()
         val bdsTheme = BdsSkinRepository.hasSkin(activeTheme.name)
-        val isBlurEnabled = appPrefs.internal.keyboardBlurEnable.getValue() && ThemeManager.isBlurAllowed(activeTheme)
         val autoPaddingDp = getAutoKeyboardBottomPaddingDp()
-        val bottomPaddingDp = if ((bdsTheme || isBlurEnabled) && autoPaddingDp == 0 && env.systemNavbarWindowsBottom <= 0) {
+        val bottomPaddingDp = if (bdsTheme && autoPaddingDp == 0 && env.systemNavbarWindowsBottom <= 0) {
             mBottomPaddingKey.getValue()
         } else {
             autoPaddingDp
@@ -805,65 +601,17 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
         val baseColor = activeTheme.keyboardColor
 
         val isNightMode = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-        val blurStyle = appPrefs.internal.keyboardBlurStyle.getValue()
 
-        data class BlurConfig(
-            val blurRadiusDp: Int,
-            val maskAlphaPercent: Int,
-            val maskColorHex: String,
-            val highlightEnable: Boolean,
-            val highlightAlphaPercent: Int
-        )
-
-        val config = when (blurStyle) {
-            KeyboardBlurStyle.DEFAULT -> {
-                val radius = appPrefs.internal.keyboardBlurRadius.getValue()
-                val alpha = if (isNightMode) appPrefs.internal.keyboardBlurAlphaDark.getValue() else appPrefs.internal.keyboardBlurAlphaLight.getValue()
-                val effectiveAlpha = if (alpha == 60) appPrefs.internal.keyboardBlurAlpha.getValue() else alpha
-                BlurConfig(radius, effectiveAlpha, if (isNightMode) "#18181C" else "#FFFFFF", highlightEnable = false, highlightAlphaPercent = 0)
-            }
-            KeyboardBlurStyle.GLASS -> {
-                BlurConfig(45, if (isNightMode) 30 else 25, if (isNightMode) "#202025" else "#FFFFFF", highlightEnable = true, highlightAlphaPercent = 40)
-            }
-            KeyboardBlurStyle.SOFT_GLASS -> {
-                BlurConfig(65, if (isNightMode) 50 else 45, if (isNightMode) "#121215" else "#FAFAFC", highlightEnable = true, highlightAlphaPercent = 25)
-            }
-            KeyboardBlurStyle.HYPEROS_FROST -> {
-                BlurConfig(40, if (isNightMode) 22 else 18, if (isNightMode) "#1C1C1E" else "#F5F5F7", highlightEnable = true, highlightAlphaPercent = 35)
-            }
-            KeyboardBlurStyle.COLOROS_MATERIAL -> {
-                BlurConfig(50, if (isNightMode) 28 else 22, if (isNightMode) "#161B22" else "#F0F4F8", highlightEnable = true, highlightAlphaPercent = 30)
-            }
-            KeyboardBlurStyle.CUSTOM -> {
-                val radius = appPrefs.internal.keyboardBlurRadius.getValue()
-                val alpha = if (isNightMode) appPrefs.internal.keyboardBlurAlphaDark.getValue() else appPrefs.internal.keyboardBlurAlphaLight.getValue()
-                val highlight = appPrefs.internal.keyboardBlurHighlightEnable.getValue()
-                val hlAlpha = appPrefs.internal.keyboardBlurHighlightAlpha.getValue()
-                BlurConfig(radius, alpha, if (isNightMode) "#18181C" else "#FFFFFF", highlightEnable = highlight, highlightAlphaPercent = hlAlpha)
-            }
-        }
-
-        val alphaChannel = if (isBlurEnabled) {
-            config.maskAlphaPercent
-        } else {
-            (activeTheme.keyboardAlpha / 255f * 100).toInt()
-        }
+        val alphaChannel = (activeTheme.keyboardAlpha / 255f * 100).toInt()
         val alpha255 = ((alphaChannel / 100f) * 255).toInt().coerceIn(0, 255)
 
         val themeBgColor = activeTheme.keyboardColor
         val maskBaseColor = try {
-            if (themeBgColor != 0) {
-                themeBgColor
-            } else {
-                config.maskColorHex.toColorInt()
-            }
+            if (themeBgColor != 0) themeBgColor else if (isNightMode) Color.parseColor("#18181C") else Color.WHITE
         } catch (_: Throwable) {
             if (isNightMode) Color.BLACK else Color.WHITE
         }
         val maskColorArgb = Color.argb(alpha255, Color.red(maskBaseColor), Color.green(maskBaseColor), Color.blue(maskBaseColor))
-        // 供单手模式圆形按钮复用同一份模糊遮罩色
-        blurActiveForButtons = isBlurEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-        blurMaskArgbForButtons = maskColorArgb
 
         val isFloat = env.keyboardModeFloat
         val hasWallpaper = activeTheme.backgroundImage != null || activeTheme.keyboardResources != 0
@@ -901,7 +649,7 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
             val ins = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) wm?.currentWindowMetrics?.windowInsets else null
             val rl = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) ins?.getRoundedCorner(android.view.RoundedCorner.POSITION_BOTTOM_LEFT)?.radius else null
             val rr = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) ins?.getRoundedCorner(android.view.RoundedCorner.POSITION_BOTTOM_RIGHT)?.radius else null
-            android.util.Log.d("KB_CORNER", "radiusDp=$radiusDp displayR=${screenBottomCornerRadiusPx()} insetsR=$rl/$rr navBottom=${env.systemNavbarWindowsBottom} isFloat=$isFloat full=${appPrefs.internal.fullDisplayKeyboardEnable.getValue()} blur=$isBlurEnabled highlight=${config.highlightEnable} pad=$bottomPaddingDp bottomRadius=$bottomCornerRadiusPx")
+            android.util.Log.d("KB_CORNER", "radiusDp=$radiusDp displayR=${screenBottomCornerRadiusPx()} insetsR=$rl/$rr navBottom=${env.systemNavbarWindowsBottom} isFloat=$isFloat pad=$bottomPaddingDp bottomRadius=$bottomCornerRadiusPx")
             post {
                 val loc = IntArray(2)
                 mLlMainKeyboardCard.getLocationInWindow(loc)
@@ -939,8 +687,7 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
             }
         } else if (hasWallpaper && actualCustomBg != null) {
             if (actualCustomBg is BitmapDrawable) {
-                val fullDisplayEnable = appPrefs.internal.fullDisplayKeyboardEnable.getValue()
-                val totalH = env.inputAreaHeight + if (fullDisplayEnable && !env.isLandscape) env.heightForFullDisplayBar else 0
+                val totalH = env.inputAreaHeight
                 val targetW = if (env.skbWidth > 0) env.skbWidth else (if (width > 0) width else dp(1080))
                 val targetH = if (totalH > 0) totalH else (if (height > 0) height else dp(800))
                 val scaledBitmap = actualCustomBg.bitmap.scale(targetW, targetH)
@@ -951,29 +698,10 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
                 actualCustomBg
             }
         } else {
-            val maskDrawable = GradientDrawable().apply {
+            GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                setColor(if (isBlurEnabled) maskColorArgb else ((baseColor and 0x00FFFFFF) or (alpha255 shl 24)))
+                setColor((baseColor and 0x00FFFFFF) or (alpha255 shl 24))
                 setCornerRadii(fillRadii)
-            }
-
-            if (isBlurEnabled && config.highlightEnable && config.highlightAlphaPercent > 0) {
-                val highlightStrokePx = dp(1)
-                val hlAlpha255 = ((config.highlightAlphaPercent / 100f) * 255).toInt().coerceIn(0, 255)
-                val strokeColor = if (isNightMode) {
-                    Color.argb((hlAlpha255 * 0.75f).toInt(), 255, 255, 255)
-                } else {
-                    Color.argb(hlAlpha255, 255, 255, 255)
-                }
-                val highlightDrawable = GradientDrawable().apply {
-                    shape = GradientDrawable.RECTANGLE
-                    setColor(Color.TRANSPARENT)
-                    setStroke(highlightStrokePx, strokeColor)
-                    setCornerRadii(cardRadii)
-                }
-                android.graphics.drawable.LayerDrawable(arrayOf(maskDrawable, highlightDrawable))
-            } else {
-                maskDrawable
             }
         }
 
@@ -1040,9 +768,9 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
 
         if (isFloat) {
             mLlKeyboardBottomHolder.setBackgroundColor(Color.TRANSPARENT)
-        } else if (isBdsSkin || isBlurEnabled) {
-            // 百度皮肤或高斯模糊开启时：整张卡片（含 v_background_blur）延伸到最底部，
-            // 底部 Holder 保持透明，让高斯模糊与半透明遮罩连续穿透 12dp 空间与导航栏，彻底消除割裂感！
+        } else if (isBdsSkin) {
+            // 百度皮肤：整张卡片（含 v_background_blur）延伸到最底部，
+            // 底部 Holder 保持透明，让皮肤面板连续穿透 12dp 空间与导航栏，彻底消除割裂感！
             mLlKeyboardBottomHolder.setBackgroundColor(Color.TRANSPARENT)
         } else {
             val holderColor = if (maskBaseColor != 0) {
@@ -1056,7 +784,6 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
         }
         mSkbRoot.background = null
         updateOneHandButtonsTheme()
-        updateBlurWindow()
 
         // 布局完再量一次卡片底边离屏幕底还有多少：和这次算圆角用的间距不一致，就按真实间距重算一遍（只补一次）。
         vBackgroundBlur.post {
@@ -1089,7 +816,6 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
                 initialTouchY = event.rawY
                 initialTranslationX = mSkbRoot.translationX
                 initialTranslationY = mSkbRoot.translationY
-                updateBlurWindow()
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
@@ -1115,7 +841,6 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
                 mSkbRoot.translationX = (initialTranslationX + dx).coerceIn(-maxTransX, maxTransX)
                 mSkbRoot.translationY = (initialTranslationY + dy).coerceIn(-maxTransY, 0f)
 
-                updateBlurWindow()
 
                 return true
             }
@@ -1144,7 +869,6 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
                     appPrefs.internal.floatTranslationXPort.setValue(mSkbRoot.translationX)
                     appPrefs.internal.floatTranslationYPort.setValue(mSkbRoot.translationY)
                 }
-                updateBlurWindow()
                 return true
             }
             MotionEvent.ACTION_CANCEL -> {
@@ -1155,7 +879,6 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
                     appPrefs.internal.floatTranslationXPort.setValue(mSkbRoot.translationX)
                     appPrefs.internal.floatTranslationYPort.setValue(mSkbRoot.translationY)
                 }
-                updateBlurWindow()
                 return true
             }
         }
@@ -1177,9 +900,7 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
         } else {
             activeTheme.backgroundDrawable(isKeyBorder)
         }
-        val fullDisplayEnable = appPrefs.internal.fullDisplayKeyboardEnable.getValue()
-
-        val totalH = env.inputAreaHeight + if (fullDisplayEnable && !env.isLandscape) env.heightForFullDisplayBar else 0
+        val totalH = env.inputAreaHeight
         val targetW = if (width > 0) width else env.skbWidth
         val targetH = if (height > 0) height else (if (totalH > 0) totalH else dp(300))
 
@@ -1199,7 +920,6 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
 
         mSkbCandidatesBarView.updateTheme(keyTextColor)
         updateOneHandButtonsTheme()
-        mFullDisplayKeyboardBar?.updateTheme(keyTextColor)
         mAddPhrasesLayout.updateTheme(activeTheme)
         updateComposingTagTheme()
 
@@ -1231,12 +951,7 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
 
         for (i in 0 until mOnehandHoderLayout.childCount) {
             val btn = mOnehandHoderLayout.getChildAt(i) as? ImageButton ?: continue
-            // 开启背景模糊时圆形按钮改用与键盘卡片同款的半透明遮罩色，让圆盘里的模糊透出来
-            val fillColor = if (blurActiveForButtons && blurMaskArgbForButtons != 0) {
-                blurMaskArgbForButtons
-            } else {
-                activeTheme.functionKeyBackgroundColor
-            }
+            val fillColor = activeTheme.functionKeyBackgroundColor
             val btnBg = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(fillColor)
@@ -1263,7 +978,6 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
                 btn.layoutParams = lp
             }
         }
-        post { updateOneHandBlurWindows() }
     }
 
     fun updateComposingTagTheme() {
@@ -1945,8 +1659,6 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
             InputModeSwitcher.switchModeForSetting(Pair(InputModeSwitcher.MASK_SKB_LAYOUT_QWERTY_PINYIN, CustomConstant.SCHEMA_ZH_QWERTY))
             KeyboardManager.instance.switchKeyboard(InputModeSwitcher.skbImeLayout)
             initView(context)
-            imeGlassBlurWindow?.dispose()
-            imeGlassBlurWindow = com.yuyan.imemodule.service.ImeGlassBlurWindow(context) { this.rootView }
             if (extra != null) {
                 com.yuyan.inputmethod.PhraseStore.remove(extra.content)
                 mAddPhrasesLayout.setExtraData(extra)
@@ -2001,8 +1713,6 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
             if (keyCode == KeyEvent.KEYCODE_ENTER) {
                 isAddPhrases = false
                 initView(context)
-                imeGlassBlurWindow?.dispose()
-                imeGlassBlurWindow = com.yuyan.imemodule.service.ImeGlassBlurWindow(context) { this.rootView }
                 onSettingsMenuClick(SkbMenuMode.Phrases)
             }
         } else {
@@ -2145,7 +1855,6 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
     private fun updateBottomHolderHeight() {
         val holder = mLlKeyboardBottomHolder ?: return
         val env = EnvironmentSingleton.instance
-        val fullDisplayEnable = appPrefs.internal.fullDisplayKeyboardEnable.getValue()
         // 部分机型（ColorOS / 原生 Android 的 mImeDrawsImeNavBar）由系统在输入法窗口底部
         // 注入一条「收起键盘 / 切换输入法」按钮条，高度往往大于 navigationBar inset，
         // 只按 inset 留白会让按钮压在按键上，这里取实际按钮条高度兜住。
@@ -2153,11 +1862,7 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
         // 系统导航栏留白过高会让键盘下方出现一大片空白，按需求再收窄到上版(1/3)的一半，
         // 即原高度的 1/6。全面屏键盘优化条自身高度仍完整保留，只压缩它下面多余的导航栏留白。
         val trimmedNavArea = navAreaHeight / 6
-        val target = when {
-            env.keyboardModeFloat -> 0
-            fullDisplayEnable -> env.heightForFullDisplayBar + trimmedNavArea
-            else -> trimmedNavArea
-        }
+        val target = if (env.keyboardModeFloat) 0 else trimmedNavArea
         if (holder.minimumHeight != target) {
             holder.minimumHeight = target
             holder.requestLayout()
@@ -2228,11 +1933,7 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
                 val isBdsSkin = BdsSkinRepository.hasSkin(activeTheme.name)
                 val isNightMode = com.yuyan.imemodule.utils.DialogStyleUtils.isDarkUiMode(context)
 
-                val isBlurEnabled = appPrefs.internal.keyboardBlurEnable.getValue() && ThemeManager.isBlurAllowed(activeTheme)
-
-                val bottomColor = if (isBlurEnabled) {
-                    Color.TRANSPARENT
-                } else if (isBdsSkin) {
+                val bottomColor = if (isBdsSkin) {
                     val variant = BdsSkinRepository.activeSkin()?.variant(env.isLandscape)
                     variant?.let { com.yuyan.imemodule.data.theme.bds.BdsSkinRenderer.panelBottomColor(it, activeTheme) } ?: activeTheme.keyboardColor
                 } else {
@@ -2331,8 +2032,6 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
     override fun onWindowShown() {
         chinesePredictionMode = appPrefs.input.chinesePredictionMode.getValue()
         initView(context)
-        imeGlassBlurWindow?.dispose()
-        imeGlassBlurWindow = com.yuyan.imemodule.service.ImeGlassBlurWindow(context) { this.rootView }
         updateTheme()
         ensureKeyboardVisible()
     }
@@ -2347,8 +2046,6 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
                 phrasesSavedMode = 0
             }
             initView(context)
-        imeGlassBlurWindow?.dispose()
-        imeGlassBlurWindow = com.yuyan.imemodule.service.ImeGlassBlurWindow(context) { this.rootView }
         }
         resetToIdleState()
     }
@@ -2383,8 +2080,6 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
 
     override fun setConfiguration(newConfig: Configuration) {
         initView(context)
-        imeGlassBlurWindow?.dispose()
-        imeGlassBlurWindow = com.yuyan.imemodule.service.ImeGlassBlurWindow(context) { this.rootView }
     }
 
     private var selStart = 0

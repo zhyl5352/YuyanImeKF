@@ -134,10 +134,6 @@ object DevicesUtils {
             }
         }
 
-        // 3. 全面屏垫高/多功能键盘使能 (fullDisplayKeyboardEnable)
-        val fullDisplayEnable = appPrefs.internal.fullDisplayKeyboardEnable.getValue()
-        if (fullDisplayEnable) return false
-
         return true
     }
 }
