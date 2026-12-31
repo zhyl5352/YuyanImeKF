@@ -73,6 +73,11 @@ object RimeEngine {
      * 只按按键栈判断的话，后续删除会走到 deleteSurroundingText 分支，永远删不掉那段编码。
      */
     fun isFinish(): Boolean {
+        // 14 键流式选词：编码保存在 Pinyin14Decoder.keySeq，引擎 composition 每轮都被清空，
+        // 必须按「剩余键码是否为空」判定，否则退格会误判为已结束而去删正文。
+        if (is14KeyLayout()) {
+            return com.yuyan.inputmethod.util.Pinyin14Decoder.currentKeys().isEmpty()
+        }
         return keyRecordStack.isEmpty() && Rime.compositionText.isBlank()
     }
 
@@ -84,56 +89,144 @@ object RimeEngine {
         com.yuyan.imemodule.manager.InputModeSwitcher.skbLayout ==
             com.yuyan.imemodule.manager.InputModeSwitcher.MASK_SKB_LAYOUT_14KEY
 
+    /** 14 键注入候选各自消费的键码数，与 showCandidates 平行；选中后只消费对应前缀，剩余拼音保留 */
+    var candidate14KeyConsume: IntArray = IntArray(0)
+
+    private fun hanCount(text: String): Int =
+        text.count { it.code in 0x4E00..0x9FFF || it.code in 0x3400..0x4DBF }
+
     /**
-     * 把 14 键解码出的**所有合法发音**逐一重放给健康全拼引擎
-     * （pinyin.prism.bin + pinyin.table.bin），再按轮次交错合并去重，让同一键码串对应的
-     * 各候选发音汉字同时出现在候选栏。
+     * 14 键流式分段选词：候选栏 = 至多 1 条「曾经输入过的长候选词」（用户词典里 ≥4 字的最长词）
+     * + 其余全部为 2-3 字短词，避免一次性输入过长时整句硬拼导致候选塌缩成单一长串。
      *
-     * 例：/BN/+/UI/+/AS/+/GH/+/UI/ = MDFHD 解出 bi shi / bu shi / ni shi / nu shi 等，
-     * 只重放字典序第一条 bi shi 会导致「不是」这类 bu 词永远出不来。合并后「不是」「笔试」
-     * 「你是」都在候选里，用户直接选；不再依赖现场编译的 pinyin_14key.prism.bin
-     * （它会重编共享词库、导致切回 9 宫 / 全键盘时音节编号错位）。
+     * 每条候选都绑定「消费键码数」：选中后 [selectCandidate] 只消费它对应的键码前缀，
+     * 后面尚未选择的拼音原样留在 Pinyin14Decoder.keySeq 中，继续重放下一批 2-3 字候选，
+     * 从而支持连续选词完成整句，不再一选就清空全部拼音。
+     *
+     * 仍挂健康全拼引擎（pinyin.prism.bin + pinyin.table.bin），绝不现场部署 pinyin_14key，
+     * 以免重编共享词库导致切回 9 宫 / 全键盘时音节编号错位。
      */
     fun replay14Key() {
         val decoder = com.yuyan.inputmethod.util.Pinyin14Decoder
-        val pinyins = decoder.replayPinyins(8)
+        val keys = decoder.currentKeys()
         Rime.clearComposition()
         keyRecordStack.clear()
         rawTyped.setLength(0)
         Rime.getRimeCommit() // 消费可能残留的提交，避免影响本轮合并态
         preCommitText = ""
-        if (pinyins.isEmpty()) {
+        candidate14KeyConsume = IntArray(0)
+        if (keys.isEmpty()) {
             showComposition = ""
             showCandidates = emptyList()
             importedStart = -1
             return
         }
-        val perPinyin = ArrayList<List<CandidateListItem>>(pinyins.size)
-        for (p in pinyins) {
+
+        val merged = ArrayList<CandidateListItem>()
+        val consumes = ArrayList<Int>()
+        // 与 merged 平行：该词是否「曾经输入过」（本地词频记忆命中，或引擎用户词典词）
+        val userFlags = ArrayList<Boolean>()
+        val seen = HashSet<String>()
+
+        fun add(text: String, consume: Int, isUser: Boolean = false): Boolean {
+            if (text.isEmpty() || !seen.add(text)) return false
+            merged.add(CandidateListItem("", text))
+            consumes.add(consume)
+            userFlags.add(isUser)
+            return true
+        }
+
+        // 1) 曾经输入过的词（本地词频记忆）：键码前缀与当前输入串开头精确匹配的词直接进候选，
+        //    频次高的排前面；任意长度（含 ≥4 字长词）都命中，选中后按其前缀长度消费键码，
+        //    剩余拼音照常保留。
+        for ((word, plen, _) in com.yuyan.inputmethod.util.Word14FreqStore.lookup(keys).take(4)) {
+            add(word, plen.coerceAtMost(keys.length), true)
+        }
+
+        // 2) 输入串足够长时，至多保留 1 条「Rime 用户词典里的长候选词」（从其他布局学来的词）：
+        //    重放整串前 8 条完整发音，取 isUserDictCandidate 且 ≥4 字最长的一条。
+        //    选中它按字数折算消费键码，长词之后的拼音依旧保留；短串跳过，省去常规打字的整串重放开销。
+        if (keys.length >= 8) {
+            val fullPaths = decoder.decodeComplete(keys).take(8)
+            var longHit: Triple<String, Int, List<String>>? = null // (text, hanCount, syllables)
+            for (spaced in fullPaths) {
+                Rime.clearComposition()
+                rawTyped.setLength(0)
+                for (ch in spaced.replace(" ", "")) {
+                    Rime.processKey(ch.code, 0)
+                    rawTyped.append(ch)
+                }
+                val cands = Rime.getRimeContext()?.candidates?.asList() ?: emptyList()
+                val syls = spaced.split(' ')
+                for (i in cands.indices) {
+                    val t = cands[i].text
+                    val n = hanCount(t)
+                    if (n < 4) continue
+                    if (!runCatching { Rime.isUserDictCandidate(i) }.getOrDefault(false)) continue
+                    if (longHit == null || n > longHit.second) longHit = Triple(t, n, syls)
+                }
+            }
+            longHit?.let { hit ->
+                val consume = decoder.fold(hit.third.take(hit.second).joinToString(""))
+                    .length.coerceAtMost(keys.length)
+                if (consume > 0) add(hit.first, consume, true)
+            }
+        }
+
+        // 3) 其余为 2-3 字短词：枚举开头 1~3 音节的窗口，重放引擎取候选。
+        //    2/3 音节窗口为主体（2-3 字），1 音节窗口（单字）少量垫后补齐。
+        val windows = decoder.prefixWindows(3)
+        val groups = windows.mapNotNull { w ->
             Rime.clearComposition()
             rawTyped.setLength(0)
-            for (ch in p) {
+            for (ch in w.pinyin) {
                 Rime.processKey(ch.code, 0)
                 rawTyped.append(ch)
             }
             val cands = Rime.getRimeContext()?.candidates?.asList() ?: emptyList()
-            if (cands.isNotEmpty()) perPinyin.add(cands.take(10))
-        }
-        // 按轮次交错合并：每条发音的第 1 候选先全部入列，再取第 2 候选……
-        // 这样各发音的高频词都排在前面，而不是某一条发音占满整屏。
-        val merged = ArrayList<CandidateListItem>()
-        val seen = HashSet<String>()
-        for (round in 0 until 10) {
-            for (list in perPinyin) {
-                val item = list.getOrNull(round) ?: continue
-                if (item.text.isNotEmpty() && seen.add(item.text)) merged.add(item)
+            if (cands.isEmpty()) null else {
+                val taken = cands.take(8)
+                // isUserDictCandidate 只在当前窗口的引擎上下文里有效，必须此刻采集，
+                // 拖到合并阶段再查会查到别的窗口的上下文
+                val flags = BooleanArray(taken.size) { i ->
+                    runCatching { Rime.isUserDictCandidate(i) }.getOrDefault(false)
+                }
+                Triple(w, taken, flags)
             }
-            if (merged.size >= 100) break
         }
-        showCandidates = merged
-        // 合并候选不对应引擎单条 composition 的下标，标记为注入候选，选中时直接按文本上屏
+        val multi = groups.filter { it.first.syllables.size >= 2 } // 2-3 音节，主体
+        val single = groups.filter { it.first.syllables.size == 1 } // 单字补充
+
+        fun merge(list: List<Triple<com.yuyan.inputmethod.util.Pinyin14Decoder.Window, List<CandidateListItem>, BooleanArray>>, limit: Int) {
+            for (round in 0 until 8) {
+                for ((w, cands, flags) in list) {
+                    val item = cands.getOrNull(round) ?: continue
+                    val n = hanCount(item.text)
+                    if (n == 0) continue
+                    val consume = decoder.consumeKeysForWord(w, n)
+                    if (consume <= 0) continue
+                    add(item.text, consume, flags.getOrNull(round) ?: false)
+                    if (merged.size >= limit) return
+                }
+            }
+        }
+        merge(multi, 60)
+        merge(single, 72)
+
+        // 词频优先重排：输入过的词（本地词频记忆或引擎用户词典）整体排到从未输入过的词前面，
+        // 输入过的词之间按被选频次降序；同组内保持原有轮次交错顺序（按原下标稳定排序）。
+        val sortedIdx = merged.indices
+            .map { i -> Triple(i, userFlags[i], com.yuyan.inputmethod.util.Word14FreqStore.freq(merged[i].text)) }
+            .sortedWith(
+                compareByDescending<Triple<Int, Boolean, Int>> { it.second || it.third > 0 }
+                    .thenByDescending { it.third }
+                    .thenBy { it.first }
+            )
+        showCandidates = sortedIdx.map { merged[it.first] }
+        candidate14KeyConsume = sortedIdx.map { consumes[it.first] }.toIntArray()
+        // 注入候选不对应引擎单条 composition 下标，标记为注入候选，选中时直接按文本上屏
         importedStart = if (merged.isNotEmpty()) 0 else -1
-        showComposition = decoder.displayComposition(decoder.currentKeys())
+        showComposition = decoder.displayComposition(keys)
     }
 
     fun onNormalKey(event: KeyEvent) {
@@ -219,12 +312,37 @@ object RimeEngine {
             val selectedText = showCandidates.getOrNull(index)?.text ?: ""
             keyRecordStack.clear()
             rawTyped.setLength(0)
-            com.yuyan.inputmethod.util.Pinyin14Decoder.clearKeys()
             Rime.clearComposition()
             preCommitText = selectedText
-            showComposition = ""
-            showCandidates = emptyList()
-            importedStart = -1
+            // 14 键流式选词：只消费该候选对应的键码前缀，剩余拼音原样保留并刷新下一批候选
+            if (is14KeyLayout()) {
+                val consume = candidate14KeyConsume.getOrNull(index)
+                    ?: com.yuyan.inputmethod.util.Pinyin14Decoder.currentKeys().length
+                // 词频记忆：记下该词与其消费的键码前缀，下次按同样按键时该词优先展示
+                if (consume > 0 && hanCount(selectedText) > 0) {
+                    com.yuyan.inputmethod.util.Word14FreqStore.record(
+                        selectedText,
+                        com.yuyan.inputmethod.util.Pinyin14Decoder.currentKeys().take(consume)
+                    )
+                }
+                com.yuyan.inputmethod.util.Pinyin14Decoder.consumePrefix(consume)
+                if (com.yuyan.inputmethod.util.Pinyin14Decoder.currentKeys().isEmpty()) {
+                    showComposition = ""
+                    showCandidates = emptyList()
+                    candidate14KeyConsume = IntArray(0)
+                    importedStart = -1
+                } else {
+                    replay14Key()
+                    // replay14Key 开头会清 preCommitText，这里恢复本次选中的词作为上屏文本
+                    preCommitText = selectedText
+                }
+            } else {
+                com.yuyan.inputmethod.util.Pinyin14Decoder.clearKeys()
+                showComposition = ""
+                showCandidates = emptyList()
+                candidate14KeyConsume = IntArray(0)
+                importedStart = -1
+            }
             return preCommitText
         }
 
@@ -356,6 +474,7 @@ object RimeEngine {
         importedStart = -1
         showComposition = ""
         preCommitText = ""
+        candidate14KeyConsume = IntArray(0)
         keyRecordStack.clear()
         rawTyped.setLength(0)
         com.yuyan.inputmethod.util.Pinyin14Decoder.clearKeys()

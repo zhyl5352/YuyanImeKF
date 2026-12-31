@@ -111,6 +111,87 @@ object Pinyin14Decoder {
         return keySeq
     }
 
+    /**
+     * 消费开头 [count] 个键码（流式选词：选中一个短词后只吃掉它对应的拼音，
+     * 后面尚未选择的拼音原样保留，可继续出 2-3 字候选连续选完）。
+     */
+    @Synchronized
+    fun consumePrefix(count: Int): String {
+        if (count > 0) keySeq = if (count >= keySeq.length) "" else keySeq.substring(count)
+        selected = -1
+        cachedSequence = ""
+        cachedResults = emptyList()
+        return keySeq
+    }
+
+    /** 当前 1~3 音节窗口的一条发音路径 */
+    data class Window(
+        val pinyin: String,          // 去空格的拼音串，供重放引擎
+        val syllables: List<String>, // 音节列表，供按候选字数折算消费键码
+        val consumeKeys: Int,        // 该窗口对应的键码前缀长度
+    )
+
+    /**
+     * 枚举当前键码串开头 1~[maxSyllables] 个音节的所有合法完整发音窗口。
+     *
+     * 14 键每个键贡献 1 个字母，故 s 个音节至多占 s*3 个键码。枚举前缀长度
+     * L = 1..min(keySeq.length, maxSyllables*3)，对每个前缀求「能完整切分成合法
+     * 音节」的发音（不取进行中的前缀），得到 {(发音, 消费键码 L)}。
+     * 由于 decode 的每条完整路径 fold 后必然精确等于其前缀键码，消费键码数恒为 L，
+     * 与具体发音无关；再用候选词字数 k 取前 k 个音节的 fold 长度即可精确扣键。
+     */
+    @Synchronized
+    fun prefixWindows(maxSyllables: Int = 3): List<Window> {
+        val out = LinkedHashMap<String, Window>()
+        val maxKeys = minOf(keySeq.length, maxSyllables * 3)
+        for (l in 1..maxKeys) {
+            val prefix = keySeq.take(l)
+            for (spaced in decodeComplete(prefix)) {
+                val syls = spaced.split(' ')
+                if (syls.size in 1..maxSyllables) {
+                    val pin = spaced.replace(" ", "")
+                    if (!out.containsKey(pin)) out[pin] = Window(pin, syls, l)
+                }
+            }
+        }
+        return out.values.toList()
+    }
+
+    /** 按候选词字数 k 折算应消费的键码数：取窗口发音前 k 个音节的 fold 长度 */
+    fun consumeKeysForWord(window: Window, wordChars: Int): Int {
+        if (wordChars <= 0) return 0
+        val k = minOf(wordChars, window.syllables.size)
+        return fold(window.syllables.take(k).joinToString("")).length
+            .coerceAtMost(window.consumeKeys)
+    }
+
+    /** 只返回能完整切分为合法音节的发音（不返回进行中的前缀），按「音节数少 → 字典序」排 */
+    @Synchronized
+    fun decodeComplete(sequence: String): List<String> {
+        val keys = normalize(sequence)
+        if (keys.isEmpty()) return emptyList()
+        val complete = LinkedHashSet<String>(MAX_RESULTS)
+        val visited = HashSet<Triple<Int, String, List<String>>>()
+        fun dfs(index: Int, current: String, parts: List<String>) {
+            if (complete.size >= MAX_RESULTS) return
+            if (index == keys.length) {
+                if (current in SYLLABLES) complete.add((parts + current).joinToString(" "))
+                return
+            }
+            if (!visited.add(Triple(index, current, parts))) return
+            val letters = KEY_LETTERS[keys[index]].orEmpty()
+            for (c in letters) {
+                val next = current + c
+                if (next in PREFIXES) dfs(index + 1, next, parts)
+                if (current in SYLLABLES && "$c" in PREFIXES) {
+                    dfs(index + 1, "$c", parts + current)
+                }
+            }
+        }
+        dfs(0, "", emptyList())
+        return complete.sortedWith(compareBy<String> { it.count { c -> c == ' ' } + 1 }.thenBy { it })
+    }
+
     /** 清空键码序列与选中态 */
     @Synchronized
     fun clearKeys() {
@@ -216,17 +297,27 @@ object Pinyin14Decoder {
         return results
     }
 
-    /** 候选栏上方那行编码：键面字母组 + 推断出的备选发音 */
+    /**
+     * 候选栏上方那行编码：只显示可能的音节组合（如 "gai / hai …"），
+     * 不再显示按键分组字母串（GH AS UI），键序与拼音无对应关系、只会干扰阅读。
+     */
     @Synchronized
     fun displayComposition(sequence: String): String {
         val keys = normalize(sequence)
         if (keys.isEmpty()) return ""
-        val groups = keyGroups(keys)
-        val results = decode(keys)
-        if (results.isEmpty()) return groups
-        val chosen = if (selectedIndex >= 0) listOf(results[selectedIndex]) else results.take(3)
-        val more = if (selectedIndex < 0 && results.size > chosen.size) " …" else ""
-        return "$groups  ${chosen.joinToString(" / ")}$more"
+        // 流式分段选词下，只显示当前待选 2-3 字的音节组合，避免整句长发音淹没视野
+        val wins = prefixWindows(3).let { all ->
+            val multi = all.filter { it.syllables.size >= 2 }
+            if (multi.isNotEmpty()) multi else all
+        }
+        if (wins.isEmpty()) {
+            // 还没有任何完整音节：显示进行中的音节前缀（如 f、s h），同样不出现键面字母
+            val partial = decode(keys).firstOrNull() ?: return ""
+            return "$partial …"
+        }
+        val chosen = wins.take(3).map { it.syllables.joinToString(" ") }
+        val more = if (wins.size > chosen.size) " …" else ""
+        return "${chosen.joinToString(" / ")}$more"
     }
 
     /** 引擎 showComposition 用的主发音（无完整音节时退回原始键码串） */

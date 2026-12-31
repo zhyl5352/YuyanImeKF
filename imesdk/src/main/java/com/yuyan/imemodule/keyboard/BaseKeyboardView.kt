@@ -303,6 +303,7 @@ open class BaseKeyboardView(mContext: Context?) : View(mContext) {
                 mCurrentKey = getKeyIndices(me.x.toInt(), me.y.toInt())
                 removeMessages()
                 fastDeleteLatched = false
+                deletePauseNext = false
 
                 if (isCandidateSwiping) {
                     isCandidateSwiping = false
@@ -340,6 +341,8 @@ open class BaseKeyboardView(mContext: Context?) : View(mContext) {
     private var lastEventActionIndex:Int = 0
     // 加速删除：长按删除键后向下滑动超过阈值即锁存加速，手指上抬回一段距离后退出
     private var fastDeleteLatched = false
+    // 删除连发刚把拼音编码删光：下一次连发前暂停 0.5 秒，给用户反应时间，再开始删正文
+    private var deletePauseNext = false
     // 长按连发时上一次点亮键缝光效的时刻（用来把连发压成一闪一闪）
     private var lastRepeatGlowAt = 0L
 
@@ -359,12 +362,17 @@ open class BaseKeyboardView(mContext: Context?) : View(mContext) {
     private fun nextRepeatInterval(): Long {
         val key = mCurrentKey ?: return REPEAT_INTERVAL
         if (key.code != KeyEvent.KEYCODE_DEL || !mLongPressKey) return REPEAT_INTERVAL
+        if (deletePauseNext) {
+            // 拼音刚删完：先暂停 0.5 秒再开始删正文（该间隔只生效一次）
+            deletePauseNext = false
+            return DELETE_BODY_PAUSE_INTERVAL
+        }
         return if (currentDistanceX.absoluteValue >= currentDistanceY.absoluteValue && currentDistanceX < -10f) {
             REVERT_REPEAT_INTERVAL
         } else if (fastDeleteLatched) {
             FAST_REPEAT_INTERVAL
         } else {
-            REPEAT_INTERVAL
+            DEL_REPEAT_INTERVAL // 删除键连发 150ms/次
         }
     }
     // 处理手势滑动
@@ -522,7 +530,11 @@ open class BaseKeyboardView(mContext: Context?) : View(mContext) {
                     flashRepeatGlow()
                     DevicesUtils.tryPlayKeyDown(KeyEvent.KEYCODE_DEL)
                     DevicesUtils.tryVibrate(this)
+                    // 连发前是否还处于拼音编码态：这次连发把拼音删光（编码态 → 正文态）时，
+                    // 置 deletePauseNext，下一次连发改为暂停 0.5 秒后再删正文
+                    val wasComposing = mService?.hasActiveComposition() == true
                     mService?.responseKeyEvent(SoftKey(KeyEvent.KEYCODE_DEL))
+                    deletePauseNext = wasComposing && mService?.hasActiveComposition() != true
                 }
             } else {
                 DevicesUtils.tryPlayKeyDown(mCurrentKey!!.code)
@@ -649,11 +661,13 @@ open class BaseKeyboardView(mContext: Context?) : View(mContext) {
         private const val MSG_REPEAT = 3
         private const val MSG_LONGPRESS = 4
         private const val REPEAT_INTERVAL = 50L // ~20 keys per second
+        private const val DEL_REPEAT_INTERVAL = 150L // 删除键长按连发：150ms/次
         private const val FAST_REPEAT_INTERVAL = 25L // 加速删除
         private const val REVERT_REPEAT_INTERVAL = 150L // 下滑持续还原删除历史
         private const val FAST_DELETE_ENTER_DP = 16f // 向下滑动超过该距离进入加速删除
         private const val FAST_DELETE_EXIT_DP = 8f // 手指回抬到该距离内退出加速删除
         private const val REPEAT_START_DELAY = 400L
+        private const val DELETE_BODY_PAUSE_INTERVAL = 500L // 连发删光拼音后，开始删正文前的停顿
         private const val REPEAT_GLOW_INTERVAL = 80L // 连发时点亮光斑的最小间隔，保证看得出闪烁
         private const val REPEAT_GLOW_DURATION = 130L // 连发光斑比正常按键更短命
     }

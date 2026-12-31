@@ -1666,7 +1666,8 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
                 resetToIdleState()
             }
             KeyEvent.KEYCODE_SHIFT_LEFT, KeyEvent.KEYCODE_SHIFT_RIGHT -> {
-                if(InputModeSwitcher.isChinese && !InputDispatcher.isFinish) processInput(KeyEvent(0, 0, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_APOSTROPHE, 0, 0, 0, 0, KeyEvent.FLAG_SOFT_KEYBOARD))
+                // 14 键布局没有分词撇号需求，shift 只走中英/大小写切换，避免误触发撇号上屏
+                if(InputModeSwitcher.isChinese && InputModeSwitcher.skbLayout != InputModeSwitcher.MASK_SKB_LAYOUT_14KEY && !InputDispatcher.isFinish) processInput(KeyEvent(0, 0, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_APOSTROPHE, 0, 0, 0, 0, KeyEvent.FLAG_SOFT_KEYBOARD))
                 else InputModeSwitcher.processShiftKey(keyCode)
             }
         }
@@ -1737,6 +1738,12 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
             }
         }
     }
+
+    /**
+     * 是否还有未上屏的拼音编码（退格长按连发用它区分「删拼音」与「删正文」两个阶段：
+     * 连发把拼音删光后先暂停 0.5 秒，再开始删正文）。
+     */
+    fun hasActiveComposition(): Boolean = !com.yuyan.inputmethod.RimeEngine.isFinish()
 
     private fun processInput(event: KeyEvent): Boolean {
         val keyCode = event.keyCode
