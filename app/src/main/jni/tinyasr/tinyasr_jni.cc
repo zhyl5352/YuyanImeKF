@@ -103,6 +103,24 @@ Java_com_yuyan_imemodule_speech_TinyAsrNative_nativeStartSession(
     return reinterpret_cast<jlong>(session);
 }
 
+// Context biasing from raw text: chat/contact title (highest priority), chat
+// description/bio, media caption. Any of the three may be null/empty; passing
+// all empty clears biasing. score <= 0 uses the library default (1.5).
+// Must be called after nativeStartSession and before the first nativePush.
+JNIEXPORT void JNICALL
+Java_com_yuyan_imemodule_speech_TinyAsrNative_nativeSetContext(
+        JNIEnv *env, jclass /*clazz*/, jlong sessionHandle, jstring title,
+        jstring description, jstring caption, jfloat score) {
+    auto *session = reinterpret_cast<tinyasr_session *>(sessionHandle);
+    if (session == nullptr) return;
+
+    std::string titleHolder, descHolder, captionHolder;
+    const char *t = ToCString(env, title, titleHolder);
+    const char *d = ToCString(env, description, descHolder);
+    const char *c = ToCString(env, caption, captionHolder);
+    tinyasr_session_set_context(session, t, d, c, score);
+}
+
 // Push a chunk of 16-bit PCM. Returns the push event JSON string, or null if
 // there is no event.
 JNIEXPORT jstring JNICALL

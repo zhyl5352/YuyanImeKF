@@ -246,7 +246,7 @@ class ThemeListFragment : Fragment() {
             isClickable = true
             isFocusable = true
             setOnClickListener {
-                val url = "https://github.com/kuangru52/YuyanImeK/tree/master/theme"
+                val url = "https://github.com/zhyl5352/YuyanImeKF/tree/master/theme"
                 val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
                 ctx.startActivity(intent)
             }

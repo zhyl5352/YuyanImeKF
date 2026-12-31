@@ -28,6 +28,21 @@ object TinyAsrNative {
     @JvmStatic
     external fun nativeStartSession(models: Long, lang: String): Long
 
+    /**
+     * 会话上下文偏置：title 为聊天/联系人标题（最高优先级），description 为聊天描述/bio，
+     * caption 为媒体字幕；任一可为 null/空，全传空即清除偏置。score <= 0 用默认值 1.5。
+     * 常见 1-piece 词会由模型 BPE 词表自动过滤，因此只对人名/专名/生僻词生效。
+     * 必须在 nativeStartSession 成功后、首次 nativePush 之前调用。
+     */
+    @JvmStatic
+    external fun nativeSetContext(
+        session: Long,
+        title: String?,
+        description: String?,
+        caption: String?,
+        score: Float
+    )
+
     /** 推送一段 16bit/16k/mono PCM，返回事件 JSON 字符串；无事件返回 null。 */
     @JvmStatic
     external fun nativePush(session: Long, pcm: ByteArray): String?

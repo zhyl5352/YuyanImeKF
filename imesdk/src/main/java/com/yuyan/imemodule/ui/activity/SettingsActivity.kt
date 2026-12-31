@@ -99,7 +99,7 @@ open class SettingsActivity : AppCompatActivity() {
             when (dest.id) {
                 R.id.settingsFragment -> {
                     viewModel.enableToolbarShadow()
-                    binding.toolbar.title = "语燕输入法K"
+                    binding.toolbar.title = "语燕KF"
                 }
                 R.id.themeFragment -> viewModel.disableToolbarShadow()
                 else -> viewModel.enableToolbarShadow()
@@ -153,7 +153,7 @@ open class SettingsActivity : AppCompatActivity() {
         }
         controller.addOnDestinationChangedListener { _, dest, _ ->
             binding.toolbar.title =
-                if (dest.id == startId) "语燕输入法K" else (dest.label ?: "语燕输入法K")
+                if (dest.id == startId) "语燕KF" else (dest.label ?: "语燕KF")
             binding.toolbar.elevation = dp(if (dest.id == R.id.themeFragment) 0f else 4f)
         }
 

@@ -54,6 +54,7 @@ import com.yuyan.imemodule.keyboard.container.T9TextContainer
 import com.yuyan.imemodule.manager.InputModeSwitcher
 import com.yuyan.imemodule.prefs.AppPrefs.Companion.getInstance
 import com.yuyan.imemodule.prefs.behavior.ChineseAssociationMode
+import com.yuyan.imemodule.prefs.behavior.FilterMode
 import com.yuyan.imemodule.prefs.behavior.KeyboardBlurStyle
 import com.yuyan.imemodule.prefs.behavior.KeyboardOneHandedMod
 import com.yuyan.imemodule.prefs.behavior.PopupMenuMode
@@ -1728,7 +1729,12 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
 
         return when {
             keyCode == KeyEvent.KEYCODE_DEL -> {
-                if (!InputDispatcher.isFinish) {
+                if (isStrokeFilterCandidateMode()) {
+                    // 【筛选方式=首笔画】有候选词时，符号/标点区域会被 5 个笔画筛选键占住。
+                    // 第一次点退格只退出候选词模式：清空编码、候选与笔画序列，让标点重新显示，
+                    // 绝不动输入框正文；再点一次退格才走下面原有分支真正删除正文。
+                    resetCandidateWindow()
+                } else if (!InputDispatcher.isFinish) {
                     InputDispatcher.deleteAction()
                     updateCandidate()
                 } else if (DictDecoder.isAssociate) {
@@ -1770,6 +1776,15 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
             else -> false
         }
     }
+
+    /**
+     * 是否处于「首笔画筛选 + 候选词模式」：此时符号/标点区域被笔画筛选键覆盖。
+     * 判定与 QwertyContainer / T9TextContainer / CandidatesContainer 里
+     * updateSymbolListView() 的 hasCandidates 完全一致，保证顶栏/侧栏同步恢复标点。
+     */
+    private fun isStrokeFilterCandidateMode(): Boolean =
+        appPrefs.keyboardSetting.filterMode.getValue() == FilterMode.STROKE &&
+                (!DictDecoder.isCandidatesEmpty || DictDecoder.activeStrokeFilter != 0)
 
     fun resetToIdleState() {
         resetCandidateWindow()
@@ -2112,10 +2127,13 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
         // 注入一条「收起键盘 / 切换输入法」按钮条，高度往往大于 navigationBar inset，
         // 只按 inset 留白会让按钮压在按键上，这里取实际按钮条高度兜住。
         val navAreaHeight = maxOf(env.systemNavbarWindowsBottom, imeNavBarHeight)
+        // 系统导航栏留白过高会让键盘下方出现一大片空白，按需求再收窄到上版(1/3)的一半，
+        // 即原高度的 1/6。全面屏键盘优化条自身高度仍完整保留，只压缩它下面多余的导航栏留白。
+        val trimmedNavArea = navAreaHeight / 6
         val target = when {
             env.keyboardModeFloat -> 0
-            fullDisplayEnable -> env.heightForFullDisplayBar + navAreaHeight
-            else -> navAreaHeight
+            fullDisplayEnable -> env.heightForFullDisplayBar + trimmedNavArea
+            else -> trimmedNavArea
         }
         if (holder.minimumHeight != target) {
             holder.minimumHeight = target

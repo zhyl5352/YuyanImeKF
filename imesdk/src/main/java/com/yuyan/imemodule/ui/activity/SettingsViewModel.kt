@@ -5,7 +5,7 @@ import androidx.lifecycle.ViewModel
 
 class SettingsViewModel : ViewModel() {
 
-    val toolbarTitle = MutableLiveData("语燕输入法K")
+    val toolbarTitle = MutableLiveData("语燕KF")
 
     val toolbarShadow = MutableLiveData(true)
 

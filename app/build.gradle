@@ -11,7 +11,7 @@ android {
         minSdk 23
         targetSdk 36
         versionCode Integer.valueOf(versionCodeDate())
-        versionName "K127"
+        versionName "K129"
 
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
         ndk {
@@ -86,7 +86,7 @@ android {
             minifyEnabled true
             shrinkResources true
             applicationIdSuffix  ".yuyank"
-            resValue "string", "app_name", "语燕输入法K"
+            resValue "string", "app_name", "语燕KF"
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard.cfg'
             if (signingConfigs.release.storeFile != null) {
                 signingConfig signingConfigs.release
@@ -95,7 +95,7 @@ android {
 
         debug {
             applicationIdSuffix ".yuyankt"
-            resValue "string", "app_name", "语燕输入法Kt"
+            resValue "string", "app_name", "语燕KF"
             // 性能对照用：-PperfProbe 编出来的仍是 debug 变体（debug 签名、可直接装），
             // 但关掉 debuggable，让 ART 走和正式包一样的编译/优化档位，用来判断"卡"是不是 debug 模式导致的
             if (project.hasProperty("perfProbe")) {
@@ -130,7 +130,7 @@ android {
 }
 
 static def getKVersionCode() {
-    return 127 // K版当前版本号: K127
+    return 129 // K版当前版本号: K129
 }
 
 static def versionCodeDate() {

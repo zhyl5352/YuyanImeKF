@@ -364,6 +364,25 @@ class CandidatesBar(context: Context?, attrs: AttributeSet?) : RelativeLayout(co
             val itemTouchHelper = ItemTouchHelper(object : ItemTouchHelper.SimpleCallback(
                 ItemTouchHelper.LEFT or ItemTouchHelper.RIGHT, 0
             ) {
+                /**
+                 * 语音输入条目走「按住说话、松手结束」：SimpleCallback 默认开启长按拖拽，
+                 * 按住约 500ms 后 ItemTouchHelper 会接管手势并给条目发 ACTION_CANCEL，
+                 * 导致语音被 abandon 丢弃（表现为工具栏麦克风不支持按住说话）。
+                 * 这里只对语音条目关闭拖拽标志，其余条目仍可长按拖动排序。
+                 */
+                override fun getDragDirs(
+                    recyclerView: RecyclerView,
+                    viewHolder: RecyclerView.ViewHolder
+                ): Int {
+                    val pos = viewHolder.bindingAdapterPosition
+                    if (pos != RecyclerView.NO_POSITION &&
+                        mCandidatesMenuAdapter.getMenuMode(pos) == SkbMenuMode.VoiceInput
+                    ) {
+                        return 0
+                    }
+                    return super.getDragDirs(recyclerView, viewHolder)
+                }
+
                 override fun onMove(
                     recyclerView: RecyclerView,
                     viewHolder: RecyclerView.ViewHolder,

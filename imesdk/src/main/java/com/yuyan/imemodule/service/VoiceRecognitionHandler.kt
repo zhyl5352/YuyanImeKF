@@ -32,6 +32,8 @@ class VoiceRecognitionHandler(
     companion object {
         private const val TAG = "VoiceRecognition"
         private const val FINISH_TIMEOUT_MS = 3000L
+        // 上下文偏置只取靠近光标的末尾一段：过长会稀释专名权重、拖慢 BPE 过滤。
+        private const val MAX_CONTEXT_BIAS_CHARS = 200
         private const val CJK_CHAR = "\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\u3040-\u309F\u30A0-\u30FF"
 
         private val MULTI_SPACE_REGEX = Regex("[\\s\\u00A0\\u3000]+")
@@ -119,6 +121,10 @@ class VoiceRecognitionHandler(
         textBeforeVoiceInput = getInputConnection()?.getTextBeforeCursor(1000, 0)?.toString() ?: ""
         textLengthBeforeVoiceInput = textBeforeVoiceInput.length
 
+        // 把光标前已输入文字作为 TinyASR 上下文偏置（title 为最高优先级），
+        // 常见 1-piece 词由引擎 BPE 词表自动过滤，实际生效的是人名/专名/生僻词。
+        speechRecognitionManager.setContextBias(title = buildContextBias(textBeforeVoiceInput))
+
         val providerName = resolveProviderName()
         onStateChanged(getState().copy(
             voicePluginName = providerName,
@@ -141,6 +147,12 @@ class VoiceRecognitionHandler(
     }
 
     fun isInitialized(): Boolean = ::speechRecognitionManager.isInitialized
+
+    /** 从光标前文本截取上下文偏置串；无有效文本时返回 null（等于不启用偏置）。 */
+    private fun buildContextBias(text: String): String? {
+        if (text.isBlank()) return null
+        return if (text.length > MAX_CONTEXT_BIAS_CHARS) text.takeLast(MAX_CONTEXT_BIAS_CHARS) else text
+    }
 
     private fun resolveProviderName(): String =
         when (com.yuyan.imemodule.speech.AsrEngine.read(context)) {

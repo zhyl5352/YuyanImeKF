@@ -4,6 +4,7 @@ import android.content.Context
 import android.animation.ValueAnimator
 import android.graphics.drawable.GradientDrawable
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
@@ -147,7 +148,14 @@ class CandidatesMenuAdapter(context: Context?) : RecyclerView.Adapter<Candidates
             if (item.skbMenuMode == SkbMenuMode.VoiceInput) {
                 // 工具栏麦克风：按住说话、松手结束（与功能菜单里的语音入口保持一致）
                 holder.itemView.setOnClickListener(null)
-                holder.itemView.setOnTouchListener { _, event ->
+                holder.itemView.setOnTouchListener { v, event ->
+                    // 按住期间禁止候选栏 RecyclerView / ItemTouchHelper 拦截后续事件：
+                    // 手指轻微移动一旦被拦截，条目会收到 ACTION_CANCEL，语音被当作放弃处理
+                    when (event.actionMasked) {
+                        MotionEvent.ACTION_DOWN -> v.parent?.requestDisallowInterceptTouchEvent(true)
+                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                            v.parent?.requestDisallowInterceptTouchEvent(false)
+                    }
                     val inputView = KeyboardManager.instance.currentContainer?.inputView
                     if (inputView == null) {
                         false

@@ -45,6 +45,12 @@ class TinyAsrBackend(private val context: Context) : AsrBackend {
     private var errorCallback: ((String) -> Unit)? = null
     private var segmentCommitCallback: ((String) -> Unit)? = null
 
+    // 上下文偏置：主线程在 start 前写入，录音线程在 start 中读取，故用 @Volatile。
+    @Volatile private var contextTitle: String? = null
+    @Volatile private var contextDescription: String? = null
+    @Volatile private var contextCaption: String? = null
+    @Volatile private var contextScore = 0f
+
     // 本次会话中已通过 commit 事件逐段定稿并上屏的文字（按引擎顺序拼接）。
     // 只在录音线程读写：processAudioChunk 与 stop 同属该线程。
     private var committedText = ""
@@ -105,6 +111,13 @@ class TinyAsrBackend(private val context: Context) : AsrBackend {
         }
     }
 
+    override fun setContextBias(title: String?, description: String?, caption: String?, score: Float) {
+        contextTitle = title
+        contextDescription = description
+        contextCaption = caption
+        contextScore = score
+    }
+
     private fun readMode(): RecognitionMode {
         val raw = PreferenceManager.getDefaultSharedPreferences(context)
             .getString(PREF_RECOGNITION_MODE, null)
@@ -117,10 +130,27 @@ class TinyAsrBackend(private val context: Context) : AsrBackend {
         committedText = ""
         return try {
             sessionHandle = TinyAsrNative.nativeStartSession(modelsHandle, LANG)
+            if (sessionHandle != 0L) applyContextBias()
             sessionHandle != 0L
         } catch (e: Exception) {
             Log.e(TAG, "start failed", e)
             false
+        }
+    }
+
+    /**
+     * 会话建立后、首次 push 之前把上下文文本交给 Rust 侧做 BPE 偏置。
+     * 偏置属于增强项，失败一律只记日志、不影响识别主流程。
+     */
+    private fun applyContextBias() {
+        val title = contextTitle
+        val description = contextDescription
+        val caption = contextCaption
+        if (title.isNullOrEmpty() && description.isNullOrEmpty() && caption.isNullOrEmpty()) return
+        try {
+            TinyAsrNative.nativeSetContext(sessionHandle, title, description, caption, contextScore)
+        } catch (e: Throwable) {
+            Log.w(TAG, "set_context failed", e)
         }
     }
 

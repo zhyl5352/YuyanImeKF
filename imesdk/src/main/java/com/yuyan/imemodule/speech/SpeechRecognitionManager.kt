@@ -49,6 +49,12 @@ class SpeechRecognitionManager(private val context: Context) {
     private var amplitudeCallback: ((Float) -> Unit)? = null
     private var spectrumCallback: ((FloatArray) -> Unit)? = null
 
+    // 本次识别的上下文偏置文本（主线程写入，startRecording 中透传给 backend）。
+    private var biasTitle: String? = null
+    private var biasDescription: String? = null
+    private var biasCaption: String? = null
+    private var biasScore = 0f
+
     private var preStartedRecord: AudioRecord? = null
     private val preStartTimeoutRunnable = Runnable { cancelPreStart() }
 
@@ -68,6 +74,19 @@ class SpeechRecognitionManager(private val context: Context) {
         errorCallback = onError
         amplitudeCallback = onAmplitude
         spectrumCallback = onSpectrum
+    }
+
+    /** 设置下一次识别的上下文偏置文本；应在 [startRecognition] 之前调用。 */
+    fun setContextBias(
+        title: String?,
+        description: String? = null,
+        caption: String? = null,
+        score: Float = 0f
+    ) {
+        biasTitle = title
+        biasDescription = description
+        biasCaption = caption
+        biasScore = score
     }
 
     @RequiresPermission(Manifest.permission.RECORD_AUDIO)
@@ -159,6 +178,7 @@ class SpeechRecognitionManager(private val context: Context) {
                 onError = { err -> errorCallback?.invoke(err, false) },
                 onSegmentCommit = { text -> segmentCommitCallback?.invoke(text) }
             )
+            currentBackend.setContextBias(biasTitle, biasDescription, biasCaption, biasScore)
             // Keep the worker registered until its finally block has actually completed.
             recordingThread = thread
             thread.start()

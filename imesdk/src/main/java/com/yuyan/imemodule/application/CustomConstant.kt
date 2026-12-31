@@ -38,12 +38,12 @@ object CustomConstant {
      * 强制覆盖老安装上残留的旧文件（旧逻辑只判文件存不存在，存在就不刷新）。
      */
     const val CURRENT_RIME_SCHEMA_ASSET_VERSION = 1
-    const val YUYAN_IME_REPO = "https://github.com/kuangru52/YuyanImeK"
+    const val YUYAN_IME_REPO = "https://github.com/zhyl5352/YuyanImeKF"
     const val ORIGINAL_YUYAN_REPO = "https://github.com/gurecn/YuyanIme"
     const val XIME_REPO = "https://github.com/ximeiorg/Xime"
     const val CYIME_REPO = "https://github.com/Cyletix/CyIME"
     const val LICENSE_URL = "https://www.gnu.org/licenses/gpl-3.0.html"
-    const val FEEDBACK_TXC_REPO = "https://github.com/kuangru52/YuyanImeK/issues"
+    const val FEEDBACK_TXC_REPO = "https://github.com/zhyl5352/YuyanImeKF/issues"
 
     // 花漾字状态
     var flowerTypeface = FlowerTypefaceMode.Disabled
