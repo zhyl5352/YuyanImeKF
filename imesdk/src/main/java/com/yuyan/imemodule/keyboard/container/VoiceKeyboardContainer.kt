@@ -74,8 +74,8 @@ class VoiceKeyboardContainer(context: Context, inputView: InputView) : BaseConta
             if (state.voiceRecognitionState == RecognitionState.ERROR) {
                 if (isVoiceActive) com.yuyan.imemodule.utils.VoicePromptTone.playStop()
                 updateVoiceActive(false)
-                val isModelReady = com.yuyan.imemodule.speech.AsrModelManager(context).isAnyModelInstalled()
-                val msg = if (isModelReady) "语音引擎启动异常，请重试" else "未导入模型"
+                val isModelReady = com.yuyan.imemodule.speech.TinyAsrModelManager(context).isReady()
+                val msg = if (isModelReady) "语音引擎启动异常，请重试" else "TinyASR 模型未就绪"
                 inputView.showTransientTip(msg)
             }
         },
@@ -164,8 +164,8 @@ class VoiceKeyboardContainer(context: Context, inputView: InputView) : BaseConta
     }
 
     private fun checkAndStartVoice() {
-        if (!com.yuyan.imemodule.speech.AsrModelManager(context).isAnyModelInstalled()) {
-            inputView.showTransientTip("未导入模型")
+        if (!com.yuyan.imemodule.speech.TinyAsrModelManager(context).isReady()) {
+            inputView.showTransientTip("TinyASR 模型未就绪")
             return
         }
         val permission = Permission.RECORD_AUDIO

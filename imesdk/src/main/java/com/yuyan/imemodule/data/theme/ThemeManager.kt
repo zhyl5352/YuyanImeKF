@@ -13,25 +13,13 @@ object ThemeManager {
         fun onThemeChange(theme: Theme)
     }
 
-    /** 纯代码写的内置主题（黑金尊享、Pixel、Nord…） */
-    private val codeBuiltinThemes: List<Theme> = listOf(
-        ThemePreset.IceSkyBlue,
-        ThemePreset.BlackGoldLuxury,
-        ThemePreset.PixelLight,
-        ThemePreset.PixelDark,
+    /** 仅保留的两套内置主题（Nord 亮色 / Nord 暗色），不可编辑、不可删除。 */
+    val BuiltinThemes: List<Theme> = listOf(
         ThemePreset.NordLight,
         ThemePreset.NordDark,
     )
 
-    /**
-     * 随 APK 发行的 .yus 内置主题（assets/theme_presets），解析后和代码内置主题并列，
-     * 排在前面，方便用户挑。它们同样不可编辑、不可删除。
-     */
-    private val bundledThemeList: List<Theme> by lazy { BundledThemes.themes().toList() }
-
-    val BuiltinThemes: List<Theme> get() = bundledThemeList + codeBuiltinThemes
-
-    /** 是否是内置主题（含随包发行的那批） */
+    /** 是否是内置主题 */
     fun isBuiltinTheme(name: String): Boolean = BuiltinThemes.any { it.name == name }
 
     /** 该主题是否存在用户自己的副本（内置主题被编辑过、或随包主题就是按自定义落地的） */
@@ -46,13 +34,10 @@ object ThemeManager {
             runCatching { ThemeFilesManager.deleteThemeFiles(it) }
             customThemes.remove(it)
         }
-        if (BundledThemes.isEditableAsset(name)) {
-            runCatching { BundledThemes.restoreEditableTheme(name) }
-        }
         refreshThemes()
     }
 
-    val DefaultTheme = ThemePreset.IceSkyBlue
+    val DefaultTheme = ThemePreset.NordLight
 
     private val customThemes: java.util.concurrent.CopyOnWriteArrayList<Theme.Custom> =
         java.util.concurrent.CopyOnWriteArrayList(ThemeFilesManager.listThemes())

@@ -30,11 +30,11 @@ class ThemePrefs(sharedPreferences: SharedPreferences) :
     )
 
     val lightModeTheme = ManagedThemePreference(
-        sharedPreferences, "light_mode_theme", ThemePreset.IceSkyBlue
+        sharedPreferences, "light_mode_theme", ThemePreset.NordLight
     ).also { it.register() }
 
     val darkModeTheme = ManagedThemePreference(
-        sharedPreferences, "dark_mode_theme", ThemePreset.BlackGoldLuxury
+        sharedPreferences, "dark_mode_theme", ThemePreset.NordDark
     ).also { it.register() }
 
     val twinThemeSelect = twinTheme(
@@ -137,7 +137,7 @@ class ThemePrefs(sharedPreferences: SharedPreferences) :
     val keyboardFontSize = int(
         R.string.keyboard_font_size,
         "keyboard_font_size",
-        100,
+        120,
         70,
         170,
         "%"

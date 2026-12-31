@@ -36,10 +36,6 @@ android {
         }
     }
 
-    aaptOptions {
-        noCompress 'onnx', 'model'
-    }
-    
     packaging {
         jniLibs {
             useLegacyPackaging false

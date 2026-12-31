@@ -49,9 +49,6 @@ class CreditsFragment : CsPreferenceFragment() {
                 isIconSpaceReserved = false
                 val credits = listOf(
                     Triple("TinyASR", "github.com/dkaraush/tinyasr", "https://github.com/dkaraush/tinyasr"),
-                    Triple("sherpa-onnx（模型打包）", "github.com/k2-fsa/sherpa-onnx", "https://github.com/k2-fsa/sherpa-onnx"),
-                    Triple("SenseVoice（原始模型）", "github.com/QwenAudio/SenseVoice", "https://github.com/QwenAudio/SenseVoice"),
-                    Triple("ONNX Runtime（推理运行时）", "github.com/microsoft/onnxruntime", "https://github.com/microsoft/onnxruntime"),
                 )
                 credits.forEach { (title, sub, url) ->
                     addPreference(title, sub) { openUrl(url) }

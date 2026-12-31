@@ -13,7 +13,6 @@ class BaseApplication : Application(){
         super.onCreate()
         CrashHandler.instance.init(this)
         Launcher.instance.initData(baseContext)
-        // 优化：移除在主输入法进程无条件加载 28MB libonnxruntime.so 的行为。
-        // ASR 引擎已在独立的 :asr 进程由 AsrInferenceService 按需加载，彻底节省主进程启动耗时与显存。
+        // 离线语音只保留 TinyASR，native 库在首次识别时由后端按需加载。
     }
 }

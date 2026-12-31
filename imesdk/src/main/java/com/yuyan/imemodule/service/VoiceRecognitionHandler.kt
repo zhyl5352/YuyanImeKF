@@ -8,9 +8,10 @@ import android.view.inputmethod.InputConnection
 import com.yuyan.imemodule.speech.AsrBackendFactory
 import com.yuyan.imemodule.speech.RecognitionState
 import com.yuyan.imemodule.speech.SpeechRecognitionManager
+import com.yuyan.imemodule.speech.TinyAsrModelManager
 
 data class VoiceState(
-    val voicePluginName: String = "X-ASR",
+    val voicePluginName: String = "TinyASR",
     val voiceRecognitionState: RecognitionState = RecognitionState.IDLE,
     val voiceRecognizedText: String = "",
     val isVoiceMode: Boolean = false
@@ -104,12 +105,12 @@ class VoiceRecognitionHandler(
             return
         }
 
-        if (!com.yuyan.imemodule.speech.AsrModelManager(context).isAnyModelInstalled()) {
+        if (!TinyAsrModelManager(context).isReady()) {
             onStateChanged(getState().copy(
                 isVoiceMode = false,
                 voiceRecognitionState = RecognitionState.ERROR
             ))
-            onShowTip("未导入模型")
+            onShowTip("TinyASR 模型未就绪")
             return
         }
 
@@ -154,11 +155,7 @@ class VoiceRecognitionHandler(
         return if (text.length > MAX_CONTEXT_BIAS_CHARS) text.takeLast(MAX_CONTEXT_BIAS_CHARS) else text
     }
 
-    private fun resolveProviderName(): String =
-        when (com.yuyan.imemodule.speech.AsrEngine.read(context)) {
-            com.yuyan.imemodule.speech.AsrEngine.TINYASR -> "TinyASR"
-            com.yuyan.imemodule.speech.AsrEngine.ONNX -> "X-ASR"
-        }
+    private fun resolveProviderName(): String = "TinyASR"
 
     private var lastPartialText = ""
     private var lastWrittenText = ""

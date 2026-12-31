@@ -22,10 +22,6 @@
                 android:name="android.view.im"
                 android:resource="@xml/method" />
         </service>
-        <service
-            android:name="com.yuyan.imemodule.service.AsrInferenceService"
-            android:process=":asr"
-            android:exported="false" />
     </application>
 
 </manifest>

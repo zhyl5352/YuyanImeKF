@@ -135,7 +135,7 @@ object BdsThemeImporter {
     }
 
     private fun deriveTheme(name: String, skin: BdsSkin, variant: BdsVariant): Theme.Custom {
-        val base = ThemePreset.IceSkyBlue.deriveCustomNoBackground(name)
+        val base = ThemePreset.NordLight.deriveCustomNoBackground(name)
         val panelStyle = variant.style(variant.panelBackStyle)
         val candStyle = variant.style(variant.candBackStyle)
         // 面板图往往是整块玻璃底：把它上面的实际颜色取出来，工具栏、候选栏和

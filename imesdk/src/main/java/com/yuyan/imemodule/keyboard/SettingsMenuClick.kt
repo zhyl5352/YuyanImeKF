@@ -56,9 +56,9 @@ fun onSettingsMenuClick(inputView: InputView, skbMenuMode: SkbMenuMode) {
         SkbMenuMode.DarkTheme -> {
             val isCurrentlyDark = ThemeManager.activeTheme.isDark
             val targetTheme = if (isCurrentlyDark) {
-                ThemeManager.getTheme("Pixel 亮色") ?: ThemeManager.getTheme("PixelLight") ?: com.yuyan.imemodule.data.theme.ThemePreset.PixelLight
+                ThemeManager.getTheme("NordLight") ?: com.yuyan.imemodule.data.theme.ThemePreset.NordLight
             } else {
-                ThemeManager.getTheme("Pixel 暗色") ?: ThemeManager.getTheme("PixelDark") ?: com.yuyan.imemodule.data.theme.ThemePreset.PixelDark
+                ThemeManager.getTheme("NordDark") ?: com.yuyan.imemodule.data.theme.ThemePreset.NordDark
             }
             ThemeManager.prefs.followSystemDayNightTheme.setValue(false)
             ThemeManager.setNormalModeTheme(targetTheme)

@@ -1,8 +1,7 @@
 // JNI bridge for the TinyASR independent offline backend.
 //
 // TinyASR itself: https://github.com/dkaraush/tinyasr (GPL-3.0-or-later,
-// including its model files). This bridge is a separate path from the
-// onnxruntime/sherpa-onnx ASR stack and does not share native handles with it.
+// including its model files). This is the only ASR backend shipped.
 //
 // The Rust side returns UTF-8 JSON event arrays; this layer only forwards
 // those strings to Kotlin, which parses the partial/commit text. Audio is

@@ -6,7 +6,7 @@ import java.io.BufferedOutputStream
 import java.io.File
 
 /**
- * TinyASR 独立模型目录与就绪判定，与现有 onnx [AsrModelManager] 互不影响。
+ * TinyASR 内置模型目录与就绪判定。
  *
  * 模型已随 APK 内置在 `assets/tinyasr/`（本体文件），首装/首次使用时由
  * [ensureAssetsInstalled] 拷贝释放到 `filesDir/models/tinyasr/`，无需用户手动导入。

@@ -1296,7 +1296,7 @@ class CustomThemeActivity : AppCompatActivity() {
             backgroundStates.apply {
                 srcImageFile = s
             }
-            customTheme = ThemePreset.TransparentLight.deriveCustomBackground(n, s.path)
+            customTheme = ThemePreset.NordLight.deriveCustomBackground(n, s.path)
         }
 
         val origWidth = EnvironmentSingleton.instance.skbWidth
@@ -1975,9 +1975,7 @@ class CustomThemeActivity : AppCompatActivity() {
     }
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
-        val hasFactoryOriginal = !newCreated &&
-                (ThemeManager.isBuiltinTheme(theme.name) ||
-                        com.yuyan.imemodule.data.theme.BundledThemes.isEditableAsset(theme.name))
+        val hasFactoryOriginal = !newCreated && ThemeManager.isBuiltinTheme(theme.name)
         if (hasFactoryOriginal) {
             menu.add("恢复默认").apply {
                 setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)

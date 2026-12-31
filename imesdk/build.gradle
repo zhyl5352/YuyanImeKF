@@ -55,7 +55,6 @@ android {
         viewBinding = true
         buildConfig = true
         compose = true
-        aidl = true
     }
 
     buildTypes {
@@ -70,15 +69,6 @@ android {
             resValue("drawable", "app_icon", "@drawable/ic_sdk_launcher_debug")
         }
     }
-    sourceSets {
-        main {
-            jniLibs.srcDirs = ['libs']
-        }
-        offline {
-            jniLibs.srcDirs = ['libs']
-        }
-    }
-
     //第三方库使用java1.8
     compileOptions {
         sourceCompatibility 17

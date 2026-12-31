@@ -387,8 +387,8 @@ class ImeService : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner
 
     fun startSpaceVoiceRecognition() {
         if (isSpaceVoiceActive) return
-        if (!com.yuyan.imemodule.speech.AsrModelManager(this).isAnyModelInstalled()) {
-            (mInputView as? InputView)?.showTransientTip("未导入模型")
+        if (!com.yuyan.imemodule.speech.TinyAsrModelManager(this).isReady()) {
+            (mInputView as? InputView)?.showTransientTip("TinyASR 模型未就绪")
             return
         }
         val permission = com.hjq.permissions.Permission.RECORD_AUDIO

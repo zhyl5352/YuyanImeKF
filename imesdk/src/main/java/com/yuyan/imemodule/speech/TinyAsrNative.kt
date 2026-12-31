@@ -3,8 +3,7 @@ package com.yuyan.imemodule.speech
 import android.util.Log
 
 /**
- * JNI 桥接到独立的 TinyASR 离线后端（Rust 静态库，GPL-3.0-or-later）。
- * 与 [AsrNative]（onnxruntime/sherpa-onnx 链路）完全独立，不共享句柄。
+ * JNI 桥接到唯一内置的 TinyASR 离线后端（Rust 静态库，GPL-3.0-or-later）。
  *
  * native 侧返回 UTF-8 的事件 JSON 字符串，由 Kotlin 侧解析 partial / commit 文本。
  */

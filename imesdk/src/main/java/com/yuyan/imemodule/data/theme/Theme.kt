@@ -607,15 +607,7 @@ fun Int.toThemeColorHex(): String = String.format("#%08X", this)
 
 val Theme.displayName: String
     get() = when (name) {
-        "MaterialLight" -> "Material 亮色"
-        "MaterialDark" -> "Material 暗色"
-        "PixelLight" -> "Pixel 亮色"
-        "PixelDark" -> "Pixel 暗色"
         "NordLight" -> "Nord 亮色"
         "NordDark" -> "Nord 暗色"
-        "AMOLEDBlack" -> "AMOLED 纯黑"
-        "Monokai" -> "Monokai"
-        "TransparentLight" -> "透明亮色"
-        "TransparentDark" -> "透明暗色"
         else -> name
     }

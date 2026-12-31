@@ -122,7 +122,7 @@ class SpeechRecognitionManager(private val context: Context) {
                     val ok = preload()
                     if (!ok || synchronized(preloadLock) { backend } == null) {
                         mainHandler.post {
-                            errorCallback?.invoke("未导入模型", true)
+                            errorCallback?.invoke("TinyASR 模型未就绪", true)
                             setState(RecognitionState.ERROR)
                         }
                         return@Thread
