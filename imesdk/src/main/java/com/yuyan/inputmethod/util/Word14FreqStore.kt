@@ -27,6 +27,13 @@ object Word14FreqStore {
     private class Rec(var keys: String, var count: Int)
 
     private val map = LinkedHashMap<String, Rec>()
+
+    /** 连续选词链：上一次从候选栏选中的词与其消费的键码前缀，用于组合「词组」记忆。
+     *  放在 Store 而非引擎里：14 键流式选词每选完一段编码区常被清空并 reset()，引擎侧链会断；
+     *  Store 的内存态跨 reset 存活，「你 → 说」隔段选词也能串成「你说」。 */
+    private var lastWord: String = ""
+    private var lastKeys: String = ""
+
     @Volatile private var loaded = false
 
     @Synchronized
@@ -62,11 +69,30 @@ object Word14FreqStore {
         }
     }
 
-    /** 记录一次上屏：[word] 选中的词，[keyPrefix] 它消费掉的键码前缀 */
+    /**
+     * 记录一次上屏：[word] 选中的词，[keyPrefix] 它消费掉的键码前缀。
+     * 同时与上一次选中的词组合成词组记忆（你 → 说 记下「你说」= 两次前缀拼接）：
+     * 整词只靠窗口候选轮次交错很难排进前列，用户选不到就永远记不住，必须主动串链。
+     * 词组键码前缀上限 [MAX_PHRASE_KEYS]，超过视为长句连打不再组合，避免垃圾词条膨胀。
+     */
     @Synchronized
     fun record(word: String, keyPrefix: String) {
         if (word.isEmpty() || keyPrefix.isEmpty()) return
         ensureLoaded()
+        put(word, keyPrefix)
+        if (lastWord.isNotEmpty() && lastWord != word) {
+            val phraseKeys = lastKeys + keyPrefix
+            if (phraseKeys.length <= MAX_PHRASE_KEYS) put(lastWord + word, phraseKeys)
+        }
+        lastWord = word
+        lastKeys = keyPrefix
+    }
+
+    /** 词组记忆的键码前缀上限 */
+    private const val MAX_PHRASE_KEYS = 24
+
+    @Synchronized
+    private fun put(word: String, keyPrefix: String) {
         val rec = map[word]
         if (rec == null) {
             if (map.size >= MAX_ENTRIES) {
@@ -81,7 +107,8 @@ object Word14FreqStore {
     }
 
     /**
-     * 输入串 [keys] 开头能匹配到的「输入过的词」，按频次降序。
+     * 输入串 [keys] 开头能匹配到的「输入过的词」，按频次降序；频次相同时键码前缀更长的
+     * （更具体的词/词组）排前面——「你说」和「你」都被记过且频次相近时，优先给出整词。
      * 返回 Triple(词, 键码前缀长, 频次)；键码前缀长即选中该词应消费的键码数。
      */
     @Synchronized
@@ -94,7 +121,7 @@ object Word14FreqStore {
                 out.add(Triple(word, rec.keys.length, rec.count))
             }
         }
-        out.sortByDescending { it.third }
+        out.sortWith(compareByDescending<Triple<String, Int, Int>> { it.third }.thenByDescending { it.second })
         return out
     }
 

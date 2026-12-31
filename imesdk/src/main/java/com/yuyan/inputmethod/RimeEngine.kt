@@ -318,7 +318,10 @@ object RimeEngine {
             if (is14KeyLayout()) {
                 val consume = candidate14KeyConsume.getOrNull(index)
                     ?: com.yuyan.inputmethod.util.Pinyin14Decoder.currentKeys().length
-                // 词频记忆：记下该词与其消费的键码前缀，下次按同样按键时该词优先展示
+                // 词频记忆：记下该词与其消费的键码前缀，下次按同样按键时该词优先展示。
+                // 连续选词的组合词组（你 → 说 记下「你说」= MDFHDE）由 Word14FreqStore.record
+                // 内部串链完成——整词只靠窗口候选轮次交错很难排进前列，用户选不到就永远记不住；
+                // 链放在 Store 里而非引擎，是因为选完一个词编码区常已清空并触发 reset()，引擎侧链会断。
                 if (consume > 0 && hanCount(selectedText) > 0) {
                     com.yuyan.inputmethod.util.Word14FreqStore.record(
                         selectedText,

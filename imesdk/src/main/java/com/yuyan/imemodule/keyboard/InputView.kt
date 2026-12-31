@@ -1426,11 +1426,12 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
     private fun responseKeyEventInner(sKey: SoftKey) {
         val keyCode = sKey.code
         // 【筛选方式=笔画】候选词模式下符号/标点区被 5 个笔画筛选键占住。
-        // 退格必须只退出候选词模式、让标点重新显示，绝不能顺手删掉正文里的字。
+        // 退格优先逐笔回退笔画筛选（每按一次只退一笔），笔画退完后再走正常分支逐键删拼音；
+        // 绝不能一次性清空整串编码，也不能顺手删掉正文里的字。
         // 放在统一入口拦截（而不是只改 processInput），因为英文态、按键捕获态
-        // 也有各自的 deleteSurroundingText 分支，任何一条漏判都会造成「退出筛选 + 删一个字」。
-        if (keyCode == KeyEvent.KEYCODE_DEL && isStrokeFilterCandidateMode()) {
-            resetToIdleState()
+        // 也有各自的 deleteSurroundingText 分支。
+        if (keyCode == KeyEvent.KEYCODE_DEL && DictDecoder.popStrokeFilter()) {
+            updateCandidate()
             return
         }
         if (keyCode == KeyEvent.KEYCODE_SPACE || sKey.label == "cn" || sKey.label == "En" || sKey.labelSmall == "cn" || sKey.labelSmall == "En") {
@@ -1752,12 +1753,11 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
 
         return when {
             keyCode == KeyEvent.KEYCODE_DEL -> {
-                if (isStrokeFilterCandidateMode()) {
-                    // 兜底：物理键盘 / 直接调用 processKeyUp 时不经过 responseKeyEventInner。
-                    // 同样只清空编码、候选与笔画序列让标点重新显示，不动输入框正文；
-                    // 状态清掉后判定转 false，再点一次退格才走下面原有分支真正删除正文。
-                    resetToIdleState()
+                if (DictDecoder.popStrokeFilter()) {
+                    // 笔画筛选激活：退格优先逐笔回退，每按一次只退一笔，不动拼音与正文
+                    updateCandidate()
                 } else if (!InputDispatcher.isFinish) {
+                    // 无笔画筛选时逐键删除拼音编码（14 键退一个键码、其他布局退一个编码字符）
                     InputDispatcher.deleteAction()
                     updateCandidate()
                 } else if (DictDecoder.isAssociate) {
@@ -1808,15 +1808,6 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
             else -> false
         }
     }
-
-    /**
-     * 是否处于「首笔画筛选 + 候选词模式」：此时符号/标点区域被笔画筛选键覆盖。
-     * 判定与 QwertyContainer / T9TextContainer / CandidatesContainer 里
-     * updateSymbolListView() 的 hasCandidates 完全一致，保证顶栏/侧栏同步恢复标点。
-     */
-    private fun isStrokeFilterCandidateMode(): Boolean =
-        appPrefs.keyboardSetting.filterMode.getValue() == FilterMode.STROKE &&
-                (!DictDecoder.isCandidatesEmpty || DictDecoder.activeStrokeFilter != 0)
 
     fun resetToIdleState() {
         resetCandidateWindow()

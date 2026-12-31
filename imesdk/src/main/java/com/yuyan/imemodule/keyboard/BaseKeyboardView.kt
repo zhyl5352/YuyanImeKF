@@ -372,7 +372,7 @@ open class BaseKeyboardView(mContext: Context?) : View(mContext) {
         } else if (fastDeleteLatched) {
             FAST_REPEAT_INTERVAL
         } else {
-            DEL_REPEAT_INTERVAL // 删除键连发 150ms/次
+            DEL_REPEAT_INTERVAL // 删除键连发 100ms/次
         }
     }
     // 处理手势滑动
@@ -661,7 +661,7 @@ open class BaseKeyboardView(mContext: Context?) : View(mContext) {
         private const val MSG_REPEAT = 3
         private const val MSG_LONGPRESS = 4
         private const val REPEAT_INTERVAL = 50L // ~20 keys per second
-        private const val DEL_REPEAT_INTERVAL = 150L // 删除键长按连发：150ms/次
+        private const val DEL_REPEAT_INTERVAL = 100L // 删除键长按连发：100ms/次
         private const val FAST_REPEAT_INTERVAL = 25L // 加速删除
         private const val REVERT_REPEAT_INTERVAL = 150L // 下滑持续还原删除历史
         private const val FAST_DELETE_ENTER_DP = 16f // 向下滑动超过该距离进入加速删除
