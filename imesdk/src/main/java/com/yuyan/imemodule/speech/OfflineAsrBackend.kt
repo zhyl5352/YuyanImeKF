@@ -37,12 +37,14 @@ class OfflineAsrBackend(private val context: Context) : AsrBackend {
         onResult: (String) -> Unit,
         onPartialResult: ((String) -> Unit)?,
         onStateChange: (RecognitionState) -> Unit,
-        onError: (String) -> Unit
+        onError: (String) -> Unit,
+        onSegmentCommit: ((String) -> Unit)?
     ) {
         resultCallback = onResult
         partialResultCallback = onPartialResult
         stateCallback = onStateChange
         errorCallback = onError
+        // X-ASR 流式结果整段在 composing 区覆盖，stop 时一次性定稿，不存在段定稿事件。
     }
 
     private val asrCallback = object : AsrInferenceClient.AsrCallback {

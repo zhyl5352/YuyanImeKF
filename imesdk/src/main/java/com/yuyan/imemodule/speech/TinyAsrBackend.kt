@@ -43,6 +43,11 @@ class TinyAsrBackend(private val context: Context) : AsrBackend {
     private var partialResultCallback: ((String) -> Unit)? = null
     private var stateCallback: ((RecognitionState) -> Unit)? = null
     private var errorCallback: ((String) -> Unit)? = null
+    private var segmentCommitCallback: ((String) -> Unit)? = null
+
+    // 本次会话中已通过 commit 事件逐段定稿并上屏的文字（按引擎顺序拼接）。
+    // 只在录音线程读写：processAudioChunk 与 stop 同属该线程。
+    private var committedText = ""
 
     // 第二遍定稿（结合档）：模式、onnx service 客户端、refiner 是否就绪、整段 PCM 缓冲。
     private var mode: RecognitionMode = RecognitionMode.STREAMING_ONLY
@@ -56,12 +61,14 @@ class TinyAsrBackend(private val context: Context) : AsrBackend {
         onResult: (String) -> Unit,
         onPartialResult: ((String) -> Unit)?,
         onStateChange: (RecognitionState) -> Unit,
-        onError: (String) -> Unit
+        onError: (String) -> Unit,
+        onSegmentCommit: ((String) -> Unit)?
     ) {
         resultCallback = onResult
         partialResultCallback = onPartialResult
         stateCallback = onStateChange
         errorCallback = onError
+        segmentCommitCallback = onSegmentCommit
     }
 
     override fun initialize(): Boolean {
@@ -107,6 +114,7 @@ class TinyAsrBackend(private val context: Context) : AsrBackend {
     override fun start(): Boolean {
         if (!initialized || modelsHandle == 0L) return false
         pcmBuffer = if (mode == RecognitionMode.TWO_PASS && refinerReady) ByteArrayOutputStream() else null
+        committedText = ""
         return try {
             sessionHandle = TinyAsrNative.nativeStartSession(modelsHandle, LANG)
             sessionHandle != 0L
@@ -124,8 +132,7 @@ class TinyAsrBackend(private val context: Context) : AsrBackend {
         }
         try {
             val events = TinyAsrNative.nativePush(sessionHandle, buffer) ?: return
-            val partial = extractPartial(events)
-            if (partial.isNotEmpty()) partialResultCallback?.invoke(partial)
+            dispatchEvents(events)
         } catch (e: Exception) {
             Log.w(TAG, "push failed", e)
         }
@@ -147,13 +154,26 @@ class TinyAsrBackend(private val context: Context) : AsrBackend {
             TinyAsrNative.nativeReleaseSession(sessionHandle)
             sessionHandle = 0L
         }
-        val finalText = if (mode == RecognitionMode.TWO_PASS && refinerReady) {
-            refineIfAvailable(draft)
+        // 流式过程中若已把 commit 段逐段固化上屏，finish 返回的就只是最后未定稿的一段：
+        // 不能再交给定稿模型整段重听替换，否则会与已上屏文字重复。
+        val alreadyCommitted = committedText
+        val remaining = if (alreadyCommitted.isNotEmpty() && draft.startsWith(alreadyCommitted)) {
+            // 兼容 finish 返回整个会话 committed words 的实现：去掉已上屏前缀。
+            draft.substring(alreadyCommitted.length)
         } else {
             draft
         }
+        val finalText = if (alreadyCommitted.isEmpty() && mode == RecognitionMode.TWO_PASS && refinerReady) {
+            refineIfAvailable(draft)
+        } else {
+            remaining
+        }
         pcmBuffer = null
-        if (finalText.isNotEmpty()) resultCallback?.invoke(finalText)
+        committedText = ""
+        // 已走段定稿路径时，即使最后一段为空也要回调，让上层正常结束 finishing 流程。
+        if (finalText.isNotEmpty() || alreadyCommitted.isNotEmpty()) {
+            resultCallback?.invoke(finalText)
+        }
         stateCallback?.invoke(RecognitionState.IDLE)
     }
 
@@ -207,20 +227,40 @@ class TinyAsrBackend(private val context: Context) : AsrBackend {
         initialized = false
     }
 
-    /** 解析 partial 事件：open 段 + tail 段拼为当前临时文本。 */
-    private fun extractPartial(events: String): String {
-        return try {
-            val arr = JSONArray(events)
-            val sb = StringBuilder()
-            for (i in 0 until arr.length()) {
-                val ev = arr.optJSONObject(i) ?: continue
-                if (ev.optString("type") != "partial") continue
-                appendWords(sb, ev.optJSONArray("open"))
-                appendWords(sb, ev.optJSONArray("tail"))
-            }
-            sb.toString()
+    /**
+     * 按事件数组顺序分发一次 push 的结果：
+     * - commit：final words, appended —— 该段已定稿，立即交给上层固化上屏，
+     *   之后的 partial 只属于新的一段；不这样做的话，新段 partial 会把还在
+     *   composing 区里的上一段文字整体覆盖掉。
+     * - partial：replace previous partial —— 覆盖式刷新当前 composing 区。
+     * - replace：只在开启 tinypar 段落模型时于 finish 出现，输入法不启用该模型，忽略。
+     * - eou：停顿判定，不需要上屏。
+     */
+    private fun dispatchEvents(events: String) {
+        val arr = try {
+            JSONArray(events)
         } catch (e: Exception) {
-            ""
+            return
+        }
+        for (i in 0 until arr.length()) {
+            val ev = arr.optJSONObject(i) ?: continue
+            when (ev.optString("type")) {
+                "commit" -> {
+                    val sb = StringBuilder()
+                    appendWords(sb, ev.optJSONArray("words"))
+                    val text = sb.toString()
+                    if (text.isNotEmpty()) {
+                        committedText += text
+                        segmentCommitCallback?.invoke(text)
+                    }
+                }
+                "partial" -> {
+                    val sb = StringBuilder()
+                    appendWords(sb, ev.optJSONArray("open"))
+                    appendWords(sb, ev.optJSONArray("tail"))
+                    partialResultCallback?.invoke(sb.toString())
+                }
+            }
         }
     }
 

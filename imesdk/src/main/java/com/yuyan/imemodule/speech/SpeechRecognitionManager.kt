@@ -41,6 +41,7 @@ class SpeechRecognitionManager(private val context: Context) {
 
     private var resultCallback: ((String) -> Unit)? = null
     private var partialResultCallback: ((String) -> Unit)? = null
+    private var segmentCommitCallback: ((String) -> Unit)? = null
     private var stateCallback: ((RecognitionState) -> Unit)? = null
     @Volatile
     private var currentState: RecognitionState = RecognitionState.IDLE
@@ -57,10 +58,12 @@ class SpeechRecognitionManager(private val context: Context) {
         onStateChange: (RecognitionState) -> Unit,
         onError: (String, Boolean) -> Unit,
         onAmplitude: (Float) -> Unit,
-        onSpectrum: (FloatArray) -> Unit
+        onSpectrum: (FloatArray) -> Unit,
+        onSegmentCommit: (String) -> Unit = {}
     ) {
         resultCallback = onResult
         partialResultCallback = onPartialResult
+        segmentCommitCallback = onSegmentCommit
         stateCallback = onStateChange
         errorCallback = onError
         amplitudeCallback = onAmplitude
@@ -153,7 +156,8 @@ class SpeechRecognitionManager(private val context: Context) {
                 onResult = { text -> resultCallback?.invoke(text) },
                 onPartialResult = { text -> partialResultCallback?.invoke(text) },
                 onStateChange = { state -> setState(state) },
-                onError = { err -> errorCallback?.invoke(err, false) }
+                onError = { err -> errorCallback?.invoke(err, false) },
+                onSegmentCommit = { text -> segmentCommitCallback?.invoke(text) }
             )
             // Keep the worker registered until its finally block has actually completed.
             recordingThread = thread

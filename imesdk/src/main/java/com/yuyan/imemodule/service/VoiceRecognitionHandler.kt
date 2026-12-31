@@ -65,6 +65,9 @@ class VoiceRecognitionHandler(
             onPartialResult = { text ->
                 handlePartialResult(text)
             },
+            onSegmentCommit = { text ->
+                handleSegmentCommit(text)
+            },
             onStateChange = { state ->
                 handleSpeechStateChange(state)
             },
@@ -383,6 +386,25 @@ class VoiceRecognitionHandler(
             .trim('"', '\'', '(', '[')
             .lowercase()
         return if (firstWord in LATIN_QUESTION_STARTERS) "?" else "."
+    }
+
+    /**
+     * TinyASR 段定稿：停顿/断句处引擎把该段文字标为 final，之后的 partial 只属于新段。
+     * 必须立刻结束 composing 并用 commitText 固化上屏，否则新段 partial 会用
+     * setComposingText 覆盖掉还没提交的前面所有文字（长停顿丢字）。
+     */
+    private fun handleSegmentCommit(text: String) {
+        postToMain {
+            if (sessionAbandoned || suppressDuplicateFinal) return@postToMain
+            val normalized = normalizeAsrText(text)
+            if (normalized.isEmpty()) return@postToMain
+            val ic = getInputConnection() ?: return@postToMain
+            // commitText 会替换当前 composing 区；先显式清空，兼容不严格遵循规范的输入框。
+            ic.setComposingText("", 1)
+            commitFinal(ic, addPunctuation(normalized))
+            lastPartialText = ""
+            resetInputBoxBookkeeping()
+        }
     }
 
     private fun handlePartialResult(text: String) {
