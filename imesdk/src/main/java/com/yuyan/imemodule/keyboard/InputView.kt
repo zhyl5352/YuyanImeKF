@@ -1141,7 +1141,7 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
     private fun responseKeyEventInner(sKey: SoftKey) {
         val keyCode = sKey.code
         // 【筛选方式=笔画】候选词模式下符号/标点区被 5 个笔画筛选键占住。
-        // 退格第一次按下即取消整个首笔画筛选、恢复标点条，不动拼音与正文；
+        // 退格在筛选态下按下即取消整个首笔画筛选、恢复未筛选候选，不动拼音与正文；
         // 之后再按退格才走正常分支逐键删拼音/删正文。
         // 放在统一入口拦截（而不是只改 processInput），因为英文态、按键捕获态
         // 也有各自的 deleteSurroundingText 分支。

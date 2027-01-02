@@ -151,18 +151,74 @@ object DictDecoder {
         }
     }
 
-    private fun defaultActionsFor(list: List<CandidateListItem>): List<CandidateAction> =
-        list.mapIndexed { i, item ->
-            when {
-                isEnglishDirectMode && englishDirectPrefix.isNotEmpty() ->
-                    CandidateAction(CandidateActionKind.ENGLISH_DIRECT, -1, item.text, item.comment, englishDirectPrefix.length)
-                isEmailSuggesting && currentEmailItems.any { it.text == item.text } ->
-                    CandidateAction(CandidateActionKind.EMAIL, -1, item.text, item.comment)
-                isAssociate ->
-                    CandidateAction(CandidateActionKind.ASSOCIATE, i, item.text, item.comment)
-                else -> baseAction(item, i)
+    private fun defaultActionsFor(list: List<CandidateListItem>): List<CandidateAction> {
+        if (isEnglishDirectMode && englishDirectPrefix.isNotEmpty()) {
+            return list.map {
+                CandidateAction(CandidateActionKind.ENGLISH_DIRECT, -1, it.text, it.comment, englishDirectPrefix.length)
             }
         }
+        val base = baseActionsFor(list)
+        if (isEmailSuggesting) {
+            return list.mapIndexed { i, item ->
+                if (currentEmailItems.any { it.text == item.text }) {
+                    CandidateAction(CandidateActionKind.EMAIL, -1, item.text, item.comment)
+                } else {
+                    base.getOrElse(i) { CandidateAction(CandidateActionKind.DIRECT_TEXT, i, item.text, item.comment) }
+                }
+            }
+        }
+        if (isAssociate) {
+            return base.mapIndexed { i, action ->
+                CandidateAction(
+                    kind = CandidateActionKind.ASSOCIATE,
+                    targetIndex = if (action.targetIndex >= 0) action.targetIndex else i,
+                    text = action.text,
+                    comment = action.comment,
+                )
+            }
+        }
+        return base
+    }
+
+    /**
+     * 把展示候选映射为平行动作，targetIndex 取 RimeEngine.showCandidates 里的真实下标。
+     *
+     * 展示列表可能已被笔画筛选、生僻字筛选裁掉过若干项，展示位置不能直接当引擎下标；
+     * 这里按 (text, comment) 顺序消费引擎候选回填。找不到对应项（如纯编码占位候选）才退回展示下标。
+     */
+    private fun baseActionsFor(base: List<CandidateListItem>): List<CandidateAction> {
+        val engine = RimeEngine.showCandidates
+        val used = BooleanArray(engine.size)
+        return base.mapIndexed { displayIndex, item ->
+            if (item.comment == USER_DICT_COMMENT) {
+                CandidateAction(CandidateActionKind.DIRECT_TEXT, displayIndex, item.text, item.comment)
+            } else {
+                val engineIndex = matchEngineIndex(engine, used, item)
+                CandidateAction(
+                    kind = CandidateActionKind.RIME,
+                    targetIndex = if (engineIndex >= 0) engineIndex else displayIndex,
+                    text = item.text,
+                    comment = item.comment,
+                )
+            }
+        }
+    }
+
+    private fun matchEngineIndex(engine: List<CandidateListItem>, used: BooleanArray, item: CandidateListItem): Int {
+        for (i in engine.indices) {
+            if (!used[i] && engine[i].text == item.text && engine[i].comment == item.comment) {
+                used[i] = true
+                return i
+            }
+        }
+        for (i in engine.indices) {
+            if (!used[i] && engine[i].text == item.text) {
+                used[i] = true
+                return i
+            }
+        }
+        return -1
+    }
 
     /**
      * 候选栏位置 → RimeEngine.showCandidates 里的真实位置。
@@ -186,12 +242,13 @@ object DictDecoder {
 
     /**
      * 顶栏是否应展示首笔画筛选按钮（替代 5 个快捷标点）。
-     * 只在中文拼音编码态且筛选确实激活时为 true；候选选完、进入联想/邮箱/英文态后
-     * 立即恢复标点条，不再遮盖标点影响后续输入。
+     * 中文拼音编码态下只要有候选（或已在筛选）就展示，否则用户无从点第一笔；
+     * 候选全部选完编码清空、进入联想/邮箱/英文态后立即恢复标点条，不再遮盖标点影响后续输入。
      */
     val shouldShowStrokeBar: Boolean
-        get() = isStrokeFilterActive && !isAssociate && !isEmailSuggesting &&
-            !InputModeSwitcher.isEnglish && RimeEngine.showComposition.isNotBlank()
+        get() = !isAssociate && !isEmailSuggesting && !InputModeSwitcher.isEnglish &&
+            RimeEngine.showComposition.isNotBlank() &&
+            (isStrokeFilterActive || RimeEngine.showCandidates.isNotEmpty())
 
     /** 英文直输模式：字母已经逐个写入正文，候选栏只提示光标前这段字母对应的可能单词 */
     val isEnglishDirectMode: Boolean
@@ -417,14 +474,6 @@ object DictDecoder {
         return if (hasRare) 0 else minOf(ENGLISH_SLOT_INDEX, base.size)
     }
 
-    private fun baseAction(item: CandidateListItem, index: Int): CandidateAction =
-        CandidateAction(
-            kind = if (item.comment == USER_DICT_COMMENT) CandidateActionKind.DIRECT_TEXT else CandidateActionKind.RIME,
-            targetIndex = index,
-            text = item.text,
-            comment = item.comment,
-        )
-
     private fun englishActions(items: List<CandidateListItem>): List<CandidateAction> =
         items.map { CandidateAction(CandidateActionKind.ENGLISH, -1, it.text, it.comment) }
 
@@ -436,7 +485,7 @@ object DictDecoder {
         base: List<CandidateListItem>,
         english: List<CandidateListItem>
     ): Pair<List<CandidateListItem>, List<CandidateAction>> {
-        fun baseActionsOf(): List<CandidateAction> = base.mapIndexed { i, item -> baseAction(item, i) }
+        fun baseActionsOf(): List<CandidateAction> = baseActionsFor(base)
         if (english.isEmpty()) return base to baseActionsOf()
         val existing = HashSet<String>(base.size)
         for (item in base) existing.add(item.text.lowercase())
@@ -515,7 +564,7 @@ object DictDecoder {
     }
 
     /**
-     * 退格键第一次按下时直接退出并取消整个首笔画筛选（不再逐笔回退，也不动拼音与正文）。
+     * 退格键在笔画筛选态下按下时直接退出并取消整个首笔画筛选（不逐笔回退，也不动拼音与正文）。
      * @return 如果此前正处于笔画筛选则返回 true，表示本次退格已被消费
      */
     fun popStrokeFilter(): Boolean {
@@ -524,7 +573,7 @@ object DictDecoder {
         return true
     }
 
-    /** 清空笔画筛选并恢复未筛选候选（顶栏标点随之恢复） */
+    /** 清空笔画筛选并恢复未筛选候选（拼音编码仍在时顶栏继续显示笔画键，编码结束后才退回标点） */
     fun clearStrokeFilter() {
         if (activeStrokeFilterSequence.isEmpty()) return
         activeStrokeFilterSequence.clear()
@@ -536,7 +585,7 @@ object DictDecoder {
     private fun applyStrokeFilter() {
         var filtered = filterCandidatesByStrokeSequence(RimeEngine.showCandidates, activeStrokeFilterSequence)
         filtered = filterRareCandidates(filtered)
-        updateCandidatesValue(filtered, filtered.mapIndexed { i, item -> baseAction(item, i) })
+        updateCandidatesValue(filtered)
     }
 
     private fun isChineseChar(code: Int): Boolean {
@@ -769,9 +818,7 @@ object DictDecoder {
             activeCandidate = 0
             activeCandidateBar = 0
             val filtered = filterRareCandidates(assocList)
-            updateCandidatesValue(filtered, filtered.mapIndexed { i, item ->
-                CandidateAction(CandidateActionKind.ASSOCIATE, i, item.text, item.comment)
-            })
+            updateCandidatesValue(filtered)
         } else {
             reset()
         }
