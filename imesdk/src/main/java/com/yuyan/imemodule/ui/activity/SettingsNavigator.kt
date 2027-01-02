@@ -11,6 +11,9 @@ object SettingsNavigator {
     var detailController: NavController? = null
         internal set
 
+    /** 顶部搜索跳转后待滚动定位的设置项 key，由目标偏好页消费一次 */
+    var pendingHighlightKey: String? = null
+
     /** 打开右栏子页；返回 true 表示已经由右栏处理 */
     fun navigateToDetail(destinationId: Int): Boolean {
         val controller = detailController ?: return false

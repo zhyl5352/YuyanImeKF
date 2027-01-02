@@ -128,6 +128,7 @@ class SettingsContainer(context: Context, inputView: InputView) : BaseContainer(
             SkbMenuMode.NumberRow,        // 10. 数字行
             SkbMenuMode.JianFan,          // 11. 繁体输入
             SkbMenuMode.Custom,           // 12. 定制工具栏
+            SkbMenuMode.Tab,              // 13. Tab 键
         )
         funItems.sortBy { item ->
             val idx = preferredOrder.indexOf(item.skbMenuMode)

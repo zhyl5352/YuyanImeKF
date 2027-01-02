@@ -188,6 +188,7 @@ class Launcher {
         ThreadPoolUtils.executeSingleton {
             DataBaseKT.instance.sideSymbolDao().getAllSideSymbolPinyin()  // 提前在子线程创建并初始化数据库
             com.yuyan.imemodule.manager.SkbMenuOrderManager.ensureDefaultBarMenus()  // 老用户补上工具栏里的语音输入
+            com.yuyan.imemodule.manager.SkbMenuOrderManager.ensureDefaultTabBarMenu() // 老用户补上工具栏首位的 Tab 键
             ensureDictCopied()
             // 外置方案(yaml/prism)按版本号刷新旧安装残留，避免升级后还跑旧方案配置
             ensureExternalSchemeAssets()

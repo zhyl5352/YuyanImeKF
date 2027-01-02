@@ -21,6 +21,7 @@ import com.yuyan.imemodule.keyboard.KeyboardManager
 import com.yuyan.imemodule.manager.InputModeSwitcher
 import com.yuyan.imemodule.prefs.AppPrefs.Companion.getInstance
 import com.yuyan.imemodule.prefs.behavior.SkbMenuMode
+import com.yuyan.imemodule.service.CandidateActionKind
 import com.yuyan.imemodule.service.DictDecoder
 import com.yuyan.imemodule.service.ImeService
 import com.yuyan.imemodule.service.InputDispatcher
@@ -128,6 +129,10 @@ class CandidateView(context: Context, private val service: ImeService) : IKeyboa
                     InputModeSwitcher.switchModeForUserKey(InputModeSwitcher.USER_KEYCODE_LANG)
                     resetToIdleState()
                     Toast.makeText(context, if (InputModeSwitcher.isEnglish) "语燕输入法-英文" else "语燕输入法-拼音", Toast.LENGTH_LONG).show()
+                } else if (DictDecoder.isEnglishDirectMode) {
+                    DictDecoder.clearEnglishDirectCandidates()
+                    sendKeyEvent(keyCode)
+                    resetToIdleState()
                 } else {
                     if (DictDecoder.isCandidatesEmpty || (DictDecoder.isAssociate && !mSkbCandidatesBarView.isActiveCand())) {
                         sendKeyEvent(keyCode)
@@ -143,7 +148,8 @@ class CandidateView(context: Context, private val service: ImeService) : IKeyboa
                 true
             }
             KeyEvent.KEYCODE_ENTER -> {
-                if (!DictDecoder.isAssociate && DictDecoder.composingStrForDisplay.isNotBlank()) {
+                if (DictDecoder.isEnglishDirectMode) DictDecoder.clearEnglishDirectCandidates()
+                if (!DictDecoder.isEnglishDirectMode && !DictDecoder.isAssociate && DictDecoder.composingStrForDisplay.isNotBlank()) {
                     commitDecInfoText(DictDecoder.composingStrForCommit)
                 } else {
                     sendKeyEvent(keyCode)
@@ -207,24 +213,46 @@ class CandidateView(context: Context, private val service: ImeService) : IKeyboa
     }
 
     fun chooseAndUpdate(candId: Int = mSkbCandidatesBarView.getActiveCandNo()) {
-        // 中英混输：9 键 / 乱序 17 键点英文候选，整串编码都给这个单词，直接上屏
-        DictDecoder.takeEnglishCandidate(candId)?.let { word ->
-            service.commitText(StringUtils.converted2FlowerTypeface(word))
-            service.finishComposingText()
-            resetToIdleState()
-            return
-        }
-        // 邮箱联想：点选即补齐域名，不参与英文模式的追加空格逻辑
-        DictDecoder.takeEmailCandidate(candId)?.let { domain ->
-            service.commitText(domain)
-            service.finishComposingText()
-            resetToIdleState()
-            return
-        }
-        val choice = DictDecoder.chooseDecodingCandidate(candId)
-        if (DictDecoder.isCandidatesEmpty || DictDecoder.isAssociate) {
-            commitDecInfoText(choice)
-            resetToIdleState()
+        val action = DictDecoder.resolveCandidateAction(candId) ?: return
+        when (action.kind) {
+            // 中英混输：9 键 / 乱序 17 键点英文候选，整串编码都给这个单词，直接上屏
+            CandidateActionKind.ENGLISH -> {
+                val word = DictDecoder.takeEnglishCandidate(action) ?: return
+                service.commitText(StringUtils.converted2FlowerTypeface(word))
+                service.finishComposingText()
+                resetToIdleState()
+            }
+            CandidateActionKind.ENGLISH_DIRECT -> {
+                val typed = service.getTextBeforeCursor(action.replaceLength)
+                val (replaceLength, word) = DictDecoder.takeEnglishDirectCandidate(action) ?: return
+                val formatted = if (typed.firstOrNull()?.isUpperCase() == true) {
+                    word.replaceFirstChar { it.uppercaseChar() }
+                } else {
+                    word
+                }
+                if (replaceLength > 0) service.deleteSurroundingText(replaceLength)
+                service.commitText(formatted)
+                service.finishComposingText()
+                resetToIdleState()
+            }
+            // 邮箱联想：点选即补齐域名，不参与英文模式的追加空格逻辑
+            CandidateActionKind.EMAIL -> {
+                val domain = DictDecoder.takeEmailCandidate(action) ?: return
+                service.commitText(domain)
+                service.finishComposingText()
+                resetToIdleState()
+            }
+            CandidateActionKind.DIRECT_TEXT -> {
+                commitDecInfoText(action.text)
+                resetToIdleState()
+            }
+            CandidateActionKind.RIME, CandidateActionKind.ASSOCIATE -> {
+                val choice = DictDecoder.chooseDecodingCandidate(action)
+                if (DictDecoder.isCandidatesEmpty || DictDecoder.isAssociate) {
+                    commitDecInfoText(choice)
+                    resetToIdleState()
+                }
+            }
         }
     }
 

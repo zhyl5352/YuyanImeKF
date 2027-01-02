@@ -924,8 +924,8 @@ class CandidatesBar(context: Context?, attrs: AttributeSet?) : RelativeLayout(co
         lastLayoutFontScale = candidateFontScale
         lastLayoutTextSize = textSize
 
-        val logoSize = (baseHeight * 0.78f * candidateFontScale).toInt().coerceIn(dp(16), baseHeight)
-        val menuHeight = (baseHeight * 0.82f * candidateFontScale).toInt().coerceIn(dp(18), baseHeight)
+        val logoSize = (baseHeight * 0.92f * candidateFontScale).toInt().coerceIn(dp(16), baseHeight)
+        val menuHeight = (baseHeight * 0.94f * candidateFontScale).toInt().coerceIn(dp(18), baseHeight)
         val menuPadding = (menuHeight * 0.08f).toInt().coerceAtLeast(dp(2))
         val btnPadding = (menuHeight * 0.08f).toInt().coerceAtLeast(dp(2))
 

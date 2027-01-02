@@ -35,7 +35,9 @@ object DictDecoder {
 
     val composingStrForDisplay: String
         get() {
-            val comp = if (is14KeyLayout) {
+            val comp = if (isEnglishDirectMode) {
+                englishDirectPrefix
+            } else if (is14KeyLayout) {
                 Pinyin14Decoder.displayComposition(Pinyin14Decoder.currentKeys())
             } else {
                 restorePreeditOrder(RimeEngine.showComposition)
@@ -115,13 +117,52 @@ object DictDecoder {
     fun deleteAction() {}
     fun getAssociateWord() {}
 
-    private fun updateCandidatesValue(list: List<CandidateListItem>) {
+    /** ACTION_DOWN 时锁定按下瞬间看到的候选帧与位置 */
+    fun onCandidatePress(displayIndex: Int) = CandidateSelectionGuard.onPress(displayIndex)
+
+    /** 点选被取消（滑动/长按）时丢弃按下快照 */
+    fun onCandidateCancel() = CandidateSelectionGuard.onCancel()
+
+    /**
+     * 抬手/点击时按按下快照与 revision 门禁解析最终动作。
+     * 返回 null 表示候选在按下到抬手之间换了且无法唯一定位，本次点选应放弃而非误上屏。
+     */
+    fun resolveCandidateAction(displayIndex: Int): CandidateAction? =
+        CandidateSelectionGuard.resolveOnRelease(displayIndex)
+
+    /**
+     * 发布新候选帧：同步更新展示列表、平行动作与 revision。
+     * 未显式给动作时按当前模式推断，保证任何刷新路径都不会出现"列表变了、动作没跟上"。
+     */
+    private fun updateCandidatesValue(
+        list: List<CandidateListItem>,
+        frameActions: List<CandidateAction>? = null
+    ) {
+        val actions = if (frameActions != null && frameActions.size == list.size) {
+            frameActions
+        } else {
+            defaultActionsFor(list)
+        }
+        CandidateSelectionGuard.publish(list, actions)
         if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
             candidatesLiveData.value = list
         } else {
             candidatesLiveData.postValue(list)
         }
     }
+
+    private fun defaultActionsFor(list: List<CandidateListItem>): List<CandidateAction> =
+        list.mapIndexed { i, item ->
+            when {
+                isEnglishDirectMode && englishDirectPrefix.isNotEmpty() ->
+                    CandidateAction(CandidateActionKind.ENGLISH_DIRECT, -1, item.text, item.comment, englishDirectPrefix.length)
+                isEmailSuggesting && currentEmailItems.any { it.text == item.text } ->
+                    CandidateAction(CandidateActionKind.EMAIL, -1, item.text, item.comment)
+                isAssociate ->
+                    CandidateAction(CandidateActionKind.ASSOCIATE, i, item.text, item.comment)
+                else -> baseAction(item, i)
+            }
+        }
 
     /**
      * 候选栏位置 → RimeEngine.showCandidates 里的真实位置。
@@ -138,6 +179,75 @@ object DictDecoder {
     val activeStrokeFilterSequence = ArrayList<Int>()
     val activeStrokeFilter: Int
         get() = activeStrokeFilterSequence.lastOrNull() ?: 0
+
+    /** 首笔画筛选是否处于激活态 */
+    val isStrokeFilterActive: Boolean
+        get() = activeStrokeFilterSequence.isNotEmpty()
+
+    /**
+     * 顶栏是否应展示首笔画筛选按钮（替代 5 个快捷标点）。
+     * 只在中文拼音编码态且筛选确实激活时为 true；候选选完、进入联想/邮箱/英文态后
+     * 立即恢复标点条，不再遮盖标点影响后续输入。
+     */
+    val shouldShowStrokeBar: Boolean
+        get() = isStrokeFilterActive && !isAssociate && !isEmailSuggesting &&
+            !InputModeSwitcher.isEnglish && RimeEngine.showComposition.isNotBlank()
+
+    /** 英文直输模式：字母已经逐个写入正文，候选栏只提示光标前这段字母对应的可能单词 */
+    val isEnglishDirectMode: Boolean
+        get() = InputModeSwitcher.isEnglish
+
+    /** 光标前正在输入的英文单词（小写）；同时供候选栏区分「输入中」与「联想词」 */
+    var englishDirectPrefix: String = ""
+        private set
+
+    /** 英文直输：根据已写入正文的字母前缀刷新单词补全候选 */
+    fun updateEnglishDirectCandidates(typedPrefix: String) {
+        val prefix = typedPrefix.takeLast(32).lowercase()
+        englishDirectPrefix = prefix
+        // 邮箱联想期间（@ 之后）继续按已输入前缀过滤域名，不被单词补全覆盖
+        if (isEmailSuggesting) {
+            currentEmailItems = matchedEmailCandidates(prefix)
+            isEmailSuggesting = currentEmailItems.isNotEmpty()
+            isAssociate = false
+            updateCandidatesValue(currentEmailItems, emailActions(currentEmailItems))
+            return
+        }
+        if (prefix.length < 2) {
+            updateCandidatesValue(emptyList(), emptyList())
+            return
+        }
+        val userWords = EnglishWordStore.prefixMatches(prefix).filter { it != prefix }.take(3)
+        val dictWords = EnglishCandidatePredictor.predictByPrefix(prefix, 8)
+            .filter { word -> word !in userWords }
+            .take((6 - userWords.size).coerceAtLeast(0))
+        val words = userWords + dictWords
+        val items = words.map { CandidateListItem("", it) }
+        val actions = words.map {
+            CandidateAction(CandidateActionKind.ENGLISH_DIRECT, -1, it, replaceLength = prefix.length)
+        }
+        isAssociate = false
+        activeCandidate = 0
+        activeCandidateBar = 0
+        updateCandidatesValue(items, actions)
+    }
+
+    /** 英文直输候选点选：返回 (需替换掉的光标前字母数, 完整单词) */
+    fun takeEnglishDirectCandidate(action: CandidateAction): Pair<Int, String>? {
+        if (action.kind != CandidateActionKind.ENGLISH_DIRECT) return null
+        val replaceLength = action.replaceLength.coerceAtLeast(0)
+        englishDirectPrefix = ""
+        updateCandidatesValue(emptyList(), emptyList())
+        return replaceLength to action.text
+    }
+
+    /** 英文直输：分隔符/切布局/失焦时清掉候选提示，正文里的字母原样保留 */
+    fun clearEnglishDirectCandidates() {
+        englishDirectPrefix = ""
+        if (CandidateSelectionGuard.displayed.isNotEmpty()) {
+            updateCandidatesValue(emptyList(), emptyList())
+        }
+    }
 
     /** 邮箱后缀联想：输入 @ 后给出常用邮箱域名，点选直接补齐 */
     var isEmailSuggesting = false
@@ -161,8 +271,8 @@ object DictDecoder {
     /** 17 键单键时，这一键在长按弹窗里的字母要全给出来（CM 一格就 4 个），不按两条截断 */
     private const val ENGLISH_SINGLE_KEY_CANDIDATES = 8
 
-    /** 中英混输英文候选的标记（复用引擎候选的 comment 字段，只做标记不显示） */
-    private const val ENGLISH_COMMENT = "🔤"
+    /** 用户扩展词库 / 符号候选的引擎 comment 标记（生僻字、笔画过滤需要豁免） */
+    private const val USER_DICT_COMMENT = "📋"
 
     /** 当前这一轮列出来的域名候选（用于判断点中的是不是域名） */
     private var currentEmailItems: List<CandidateListItem> = emptyList()
@@ -174,15 +284,18 @@ object DictDecoder {
         isAssociate = false
         activeCandidate = 0
         activeCandidateBar = 0
-        updateCandidatesValue(currentEmailItems)
+        updateCandidatesValue(currentEmailItems, emailActions(currentEmailItems))
     }
 
     fun exitEmailSuggest() {
         if (!isEmailSuggesting) return
         isEmailSuggesting = false
         currentEmailItems = emptyList()
-        updateCandidatesValue(emptyList())
+        updateCandidatesValue(emptyList(), emptyList())
     }
+
+    private fun emailActions(items: List<CandidateListItem>): List<CandidateAction> =
+        items.map { CandidateAction(CandidateActionKind.EMAIL, -1, it.text, it.comment) }
 
     /**
      * 邮箱联想：按已经打出的前缀过滤域名，追加在正常候选后面。
@@ -202,16 +315,16 @@ object DictDecoder {
         isEmailSuggesting && text.length == 1 &&
             (text[0].isLetterOrDigit() || text[0] == '.' || text[0] == '-' || text[0] == '_')
 
-    /** 若该位置是域名联想候选，取出域名并结束联想 */
-    fun takeEmailCandidate(candId: Int): String? {        if (!isEmailSuggesting) return null
-        val item = candidatesLiveData.value?.getOrNull(candId) ?: return null
-        if (currentEmailItems.none { it.text == item.text }) return null
+    /** 域名联想候选动作：取出域名并结束联想 */
+    fun takeEmailCandidate(action: CandidateAction): String? {
+        if (action.kind != CandidateActionKind.EMAIL || !isEmailSuggesting) return null
         isEmailSuggesting = false
         currentEmailItems = emptyList()
+        englishDirectPrefix = ""
         // 丢掉可能残留的英文 composition，随后由调用方上屏完整域名
         RimeEngine.reset()
-        updateCandidatesValue(emptyList())
-        return item.text
+        updateCandidatesValue(emptyList(), emptyList())
+        return action.text
     }
 
     /** 中英混输：这一轮列出来的 9 键 / 乱序 17 键英文候选 */
@@ -246,7 +359,7 @@ object DictDecoder {
             }
             val items = EnglishWordStore.prefixMatches(letters)
                 .take(ENGLISH_MAX_CANDIDATES)
-                .map { CandidateListItem(ENGLISH_COMMENT, it) }
+                .map { CandidateListItem("", it) }
             currentUserEnglishItems = items
             return items
         }
@@ -268,14 +381,14 @@ object DictDecoder {
         val englishLimit = if (!isT9 && code.length == 1) ENGLISH_SINGLE_KEY_CANDIDATES else ENGLISH_MAX_CANDIDATES
         val userItems = EnglishCandidatePredictor.predictUserWords(code, isT9)
             .take(englishLimit)
-            .map { CandidateListItem(ENGLISH_COMMENT, it) }
+            .map { CandidateListItem("", it) }
         currentUserEnglishItems = userItems
         EnglishCandidatePredictor.preload()
         val dictItems = EnglishCandidatePredictor.predict(code, isT9)
             .asSequence()
             .filter { word -> userItems.none { it.text.equals(word, ignoreCase = true) } }
             .take(englishLimit)
-            .map { CandidateListItem(ENGLISH_COMMENT, it) }
+            .map { CandidateListItem("", it) }
             .toList()
         return userItems + dictItems
     }
@@ -291,11 +404,11 @@ object DictDecoder {
      * - 一个中文候选都没有（只有拼写串）→ 英文直接排第一。
      */
     private fun englishInsertIndex(base: List<CandidateListItem>): Int {
-        val first = base.firstOrNull { it.comment != ENGLISH_COMMENT } ?: return 0
+        val first = base.firstOrNull() ?: return 0
         val text = first.text
         if (text.isEmpty()) return 0
         // 用户扩展词库/自造词：用户自己的词优先，英文照旧往后放
-        if (first.comment == "📋") return minOf(ENGLISH_SLOT_INDEX, base.size)
+        if (first.comment == USER_DICT_COMMENT) return minOf(ENGLISH_SLOT_INDEX, base.size)
         val chineseChars = text.filter { isChineseChar(it.code) }
         // 没有汉字（纯拼写串、数字、符号），中文这一侧没有可比较的候选
         if (chineseChars.isEmpty()) return 0
@@ -304,14 +417,27 @@ object DictDecoder {
         return if (hasRare) 0 else minOf(ENGLISH_SLOT_INDEX, base.size)
     }
 
+    private fun baseAction(item: CandidateListItem, index: Int): CandidateAction =
+        CandidateAction(
+            kind = if (item.comment == USER_DICT_COMMENT) CandidateActionKind.DIRECT_TEXT else CandidateActionKind.RIME,
+            targetIndex = index,
+            text = item.text,
+            comment = item.comment,
+        )
+
+    private fun englishActions(items: List<CandidateListItem>): List<CandidateAction> =
+        items.map { CandidateAction(CandidateActionKind.ENGLISH, -1, it.text, it.comment) }
+
     /**
      * 英文候选合并：用户自造词直接压在最前面，内置词表词仍按 [englishInsertIndex] 定的位置插。
+     * 返回与展示列表严格平行的 (候选, 动作) 二元组，点选不再靠 "🔤" 标记与下标偏移反推。
      */
     private fun mergeEnglishCandidates(
         base: List<CandidateListItem>,
         english: List<CandidateListItem>
-    ): List<CandidateListItem> {
-        if (english.isEmpty()) return base
+    ): Pair<List<CandidateListItem>, List<CandidateAction>> {
+        fun baseActionsOf(): List<CandidateAction> = base.mapIndexed { i, item -> baseAction(item, i) }
+        if (english.isEmpty()) return base to baseActionsOf()
         val existing = HashSet<String>(base.size)
         for (item in base) existing.add(item.text.lowercase())
         val userTexts = currentUserEnglishItems.mapTo(HashSet()) { it.text.lowercase() }
@@ -323,32 +449,40 @@ object DictDecoder {
             val text = it.text.lowercase()
             text !in userTexts && text !in existing
         }
-        if (userItems.isEmpty() && dictItems.isEmpty()) return base
+        if (userItems.isEmpty() && dictItems.isEmpty()) return base to baseActionsOf()
+        val baseActions = baseActionsOf()
+        val userActions = englishActions(userItems)
+        val dictActions = englishActions(dictItems)
         if (dictItems.isEmpty()) {
-            return ArrayList<CandidateListItem>(base.size + userItems.size).apply {
-                addAll(userItems)
-                addAll(base)
-            }
+            val list = ArrayList<CandidateListItem>(base.size + userItems.size)
+            val actions = ArrayList<CandidateAction>(base.size + userItems.size)
+            list.addAll(userItems)
+            actions.addAll(userActions)
+            list.addAll(base)
+            actions.addAll(baseActions)
+            return list to actions
         }
         val insertAt = englishInsertIndex(base)
-        return ArrayList<CandidateListItem>(base.size + userItems.size + dictItems.size).apply {
-            addAll(userItems)
-            addAll(base.subList(0, insertAt))
-            addAll(dictItems)
-            addAll(base.subList(insertAt, base.size))
-        }
+        val list = ArrayList<CandidateListItem>(base.size + userItems.size + dictItems.size)
+        val actions = ArrayList<CandidateAction>(base.size + userItems.size + dictItems.size)
+        list.addAll(userItems)
+        actions.addAll(userActions)
+        list.addAll(base.subList(0, insertAt))
+        actions.addAll(baseActions.subList(0, insertAt))
+        list.addAll(dictItems)
+        actions.addAll(dictActions)
+        list.addAll(base.subList(insertAt, base.size))
+        actions.addAll(baseActions.subList(insertAt, base.size))
+        return list to actions
     }
 
-    /** 若该位置是中英混输的英文候选，取出单词并清空编码，随后由调用方上屏 */
-    fun takeEnglishCandidate(candId: Int): String? {
-        if (currentEnglishItems.isEmpty()) return null
-        val item = candidatesLiveData.value?.getOrNull(candId) ?: return null
-        if (currentEnglishItems.none { it.text == item.text }) return null
+    /** 英文候选动作：整串编码都归这个英文词，清掉不再让引擎残留拼音，随后由调用方上屏 */
+    fun takeEnglishCandidate(action: CandidateAction): String? {
+        if (action.kind != CandidateActionKind.ENGLISH) return null
         currentEnglishItems = emptyList()
-        // 整串编码都归这个英文词，清掉不再让引擎残留拼音
         RimeEngine.reset()
-        updateCandidatesValue(emptyList())
-        return item.text
+        updateCandidatesValue(emptyList(), emptyList())
+        return action.text
     }
 
     /**
@@ -361,6 +495,7 @@ object DictDecoder {
         currentUserEnglishItems = emptyList()
         justCommittedAssociateWord = false
         sessionCommittedText = ""
+        englishDirectPrefix = ""
         activeCandidate = 0
         activeCandidateBar = 0
         activeStrokeFilterSequence.clear()
@@ -380,33 +515,28 @@ object DictDecoder {
     }
 
     /**
-     * 移除末尾笔画（删除键优先消费笔画）
-     * @return 如果成功回退了一笔则返回 true，如果本无笔画筛选则返回 false
+     * 退格键第一次按下时直接退出并取消整个首笔画筛选（不再逐笔回退，也不动拼音与正文）。
+     * @return 如果此前正处于笔画筛选则返回 true，表示本次退格已被消费
      */
     fun popStrokeFilter(): Boolean {
-        if (activeStrokeFilterSequence.isNotEmpty()) {
-            activeStrokeFilterSequence.removeAt(activeStrokeFilterSequence.size - 1)
-            activeCandidate = 0
-            activeCandidateBar = 0
-            applyStrokeFilter()
-            return true
-        }
-        return false
+        if (activeStrokeFilterSequence.isEmpty()) return false
+        clearStrokeFilter()
+        return true
     }
 
+    /** 清空笔画筛选并恢复未筛选候选（顶栏标点随之恢复） */
     fun clearStrokeFilter() {
-        if (activeStrokeFilterSequence.isNotEmpty()) {
-            activeStrokeFilterSequence.clear()
-            activeCandidate = 0
-            activeCandidateBar = 0
-            applyStrokeFilter()
-        }
+        if (activeStrokeFilterSequence.isEmpty()) return
+        activeStrokeFilterSequence.clear()
+        activeCandidate = 0
+        activeCandidateBar = 0
+        applyStrokeFilter()
     }
 
     private fun applyStrokeFilter() {
         var filtered = filterCandidatesByStrokeSequence(RimeEngine.showCandidates, activeStrokeFilterSequence)
         filtered = filterRareCandidates(filtered)
-        updateCandidatesValue(filtered)
+        updateCandidatesValue(filtered, filtered.mapIndexed { i, item -> baseAction(item, i) })
     }
 
     private fun isChineseChar(code: Int): Boolean {
@@ -426,7 +556,7 @@ object DictDecoder {
         for (i in 0 until size) {
             val item = list[i]
             // 用户扩展词库/自造词标志，必须 100% 保留！
-            if (item.comment == "📋") {
+            if (item.comment == USER_DICT_COMMENT) {
                 filtered.add(item)
                 continue
             }
@@ -467,11 +597,8 @@ object DictDecoder {
         val filtered = ArrayList<CandidateListItem>(list.size)
 
         for (item in list) {
-            if (item.comment == "📋") {
+            if (item.comment == USER_DICT_COMMENT) {
                 filtered.add(item)
-                continue
-            }
-            if (item.comment == "🔤") {
                 continue
             }
             val text = item.text
@@ -506,74 +633,57 @@ object DictDecoder {
         get() = candidatesLiveData.value?.size ?: 0
 
     /**
-     * 选择候选词并提交到输入框
+     * 选择候选词并提交到输入框。
+     * 直接按平行动作里的 targetIndex 分派，不再按文本回查引擎下标、也不再统计 "🔤" 反算 englishOffset。
      */
-    fun chooseDecodingCandidate(candId: Int): String {
+    fun chooseDecodingCandidate(action: CandidateAction): String {
+        if (action.kind != CandidateActionKind.RIME && action.kind != CandidateActionKind.ASSOCIATE) return ""
+        val targetIndex = action.targetIndex
+        if (targetIndex < 0) return ""
         var candidate = ""
-        val currentList = candidatesLiveData.value ?: emptyList()
-        val wasAssociate = isAssociate
+        val wasAssociate = isAssociate || action.kind == CandidateActionKind.ASSOCIATE
+        val clickedText = action.text
 
-        val showCandidates = RimeEngine.showCandidates
-        val rawRimeIndex = candId
+        RimeEngine.selectCandidate(targetIndex)
+        val newCandidates = RimeEngine.showCandidates
 
-        if (rawRimeIndex >= 0) {
-            val chosenItem = if (candId in currentList.indices) currentList[candId] else null
-
-            val realIndexToPass = if (chosenItem != null && showCandidates.isNotEmpty()) {
-                val candidateItem = showCandidates.getOrNull(candId)
-                if (candidateItem != null && candidateItem.text == chosenItem.text) {
-                    candId
-                } else {
-                    val idxByText = showCandidates.indexOfFirst { it.text == chosenItem.text }
-                    if (idxByText != -1) idxByText else candId
-                }
-            } else candId
-
-            val safeIndex = realIndexToPass.coerceIn(0, showCandidates.size.coerceAtLeast(1) - 1)
-            val englishOffset = if (safeIndex > 0 && showCandidates.isNotEmpty()) {
-                var count = 0
-                for (i in 0 until safeIndex) {
-                    if (showCandidates.getOrNull(i)?.comment == "🔤") count++
-                }
-                count
-            } else 0
-            val realRimeIndex = (realIndexToPass - englishOffset).coerceAtLeast(0)
-
-            val selectedWord = RimeEngine.selectCandidate(realRimeIndex)
-            val newCandidates = RimeEngine.showCandidates
-            val clickedText = if (candId in currentList.indices) currentList[candId].text else selectedWord.orEmpty()
-
-            // 选择候选词后更新笔画筛选：若拼音输入全部完结上屏则清空；若尚有剩余未上屏拼音，则按已选字数顺延消费对应的笔画数
-            if (activeStrokeFilterSequence.isNotEmpty()) {
-                if (RimeEngine.showComposition.isBlank()) {
-                    activeStrokeFilterSequence.clear()
-                } else {
-                    val consumedCount = clickedText.length.coerceAtMost(activeStrokeFilterSequence.size)
-                    repeat(consumedCount) {
-                        if (activeStrokeFilterSequence.isNotEmpty()) {
-                            activeStrokeFilterSequence.removeAt(0)
-                        }
+        // 选择候选词后更新笔画筛选：候选全部选完（拼音编码完结 / 引擎已无候选）则自动退出筛选，
+        // 让顶栏恢复标点；若尚有剩余未上屏拼音，则按已选字数顺延消费对应的笔画数。
+        if (activeStrokeFilterSequence.isNotEmpty()) {
+            if (RimeEngine.showComposition.isBlank() || newCandidates.isEmpty()) {
+                activeStrokeFilterSequence.clear()
+                activeCandidate = 0
+                activeCandidateBar = 0
+            } else {
+                val consumedCount = clickedText.length.coerceAtMost(activeStrokeFilterSequence.size)
+                repeat(consumedCount) {
+                    if (activeStrokeFilterSequence.isNotEmpty()) {
+                        activeStrokeFilterSequence.removeAt(0)
                     }
                 }
+                if (activeStrokeFilterSequence.isEmpty()) {
+                    activeCandidate = 0
+                    activeCandidateBar = 0
+                }
             }
-            val fullCommit = RimeEngine.preCommitText.ifEmpty { clickedText }
-            val incrementalCommit = if (sessionCommittedText.isNotEmpty() && fullCommit.startsWith(sessionCommittedText)) {
-                fullCommit.substring(sessionCommittedText.length)
-            } else {
-                fullCommit
-            }
-            if (incrementalCommit.isNotEmpty() && !wasAssociate) {
-                sessionCommittedText += incrementalCommit
-            }
-            candidate = incrementalCommit
-
-            if (newCandidates.isNotEmpty()) {
-                updateDecodingCandidate()
-            } else {
-                updateCandidatesValue(emptyList())
-            }
-            justCommittedAssociateWord = wasAssociate
         }
+        val fullCommit = RimeEngine.preCommitText.ifEmpty { clickedText }
+        val incrementalCommit = if (sessionCommittedText.isNotEmpty() && fullCommit.startsWith(sessionCommittedText)) {
+            fullCommit.substring(sessionCommittedText.length)
+        } else {
+            fullCommit
+        }
+        if (incrementalCommit.isNotEmpty() && !wasAssociate) {
+            sessionCommittedText += incrementalCommit
+        }
+        candidate = incrementalCommit
+
+        if (newCandidates.isNotEmpty()) {
+            updateDecodingCandidate()
+        } else {
+            updateCandidatesValue(emptyList(), emptyList())
+        }
+        justCommittedAssociateWord = wasAssociate
         return candidate
     }
 
@@ -581,6 +691,12 @@ object DictDecoder {
      * 对输入的拼音进行查询。
      */
     fun updateDecodingCandidate() {
+        // 拼音编码已全部上屏/清空时自动退出笔画筛选，避免残留筛选态遮盖顶栏标点
+        if (RimeEngine.showComposition.isBlank() && activeStrokeFilterSequence.isNotEmpty()) {
+            activeStrokeFilterSequence.clear()
+            activeCandidate = 0
+            activeCandidateBar = 0
+        }
         // 邮箱联想：域名候选只是追加在正常候选后面，打字照旧走拼音/英文流程
         currentEmailItems = if (isEmailSuggesting) {
             matchedEmailCandidates(RimeEngine.showComposition).also { if (it.isEmpty()) isEmailSuggesting = false }
@@ -596,11 +712,16 @@ object DictDecoder {
         val candidates = RimeEngine.showCandidates
         val showComposition = RimeEngine.showComposition
 
+        val emailActions = emailActions(emailItems)
+
         if (showComposition.isNotBlank() && candidates.isEmpty()) {
             isAssociate = false
             val filtered = filterRareCandidates(listOf(CandidateListItem("", showComposition)))
-            val merged = mergeEnglishCandidates(filtered, englishItems)
-            updateCandidatesValue(if (emailItems.isEmpty()) merged else merged + emailItems)
+            val (merged, mergedActions) = mergeEnglishCandidates(filtered, englishItems)
+            updateCandidatesValue(
+                if (emailItems.isEmpty()) merged else merged + emailItems,
+                if (emailItems.isEmpty()) mergedActions else mergedActions + emailActions
+            )
             return
         }
 
@@ -608,15 +729,18 @@ object DictDecoder {
             isAssociate = false
             currentEnglishItems = emptyList()
             currentUserEnglishItems = emptyList()
-            updateCandidatesValue(emailItems)
+            updateCandidatesValue(emailItems, emailActions)
             return
         }
 
         isAssociate = showComposition.isBlank()
         var filtered = filterCandidatesByStrokeSequence(candidates, activeStrokeFilterSequence)
         filtered = filterRareCandidates(filtered)
-        val merged = mergeEnglishCandidates(filtered, englishItems)
-        updateCandidatesValue(if (emailItems.isEmpty()) merged else merged + emailItems)
+        val (merged, mergedActions) = mergeEnglishCandidates(filtered, englishItems)
+        updateCandidatesValue(
+            if (emailItems.isEmpty()) merged else merged + emailItems,
+            if (emailItems.isEmpty()) mergedActions else mergedActions + emailActions
+        )
     }
 
     /**
@@ -628,6 +752,8 @@ object DictDecoder {
             return
         }
 
+        // 联想词不是笔画筛选的对象：进入联想前先退出筛选，顶栏标点立即恢复
+        clearStrokeFilter()
         val appPrefs = AppPrefs.getInstance()
         val assocMode = appPrefs.input.chinesePredictionMode.getValue()
         if (assocMode == com.yuyan.imemodule.prefs.behavior.ChineseAssociationMode.DISABLED) {
@@ -643,7 +769,9 @@ object DictDecoder {
             activeCandidate = 0
             activeCandidateBar = 0
             val filtered = filterRareCandidates(assocList)
-            updateCandidatesValue(filtered)
+            updateCandidatesValue(filtered, filtered.mapIndexed { i, item ->
+                CandidateAction(CandidateActionKind.ASSOCIATE, i, item.text, item.comment)
+            })
         } else {
             reset()
         }

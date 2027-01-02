@@ -58,6 +58,7 @@ import com.yuyan.imemodule.prefs.behavior.FilterMode
 import com.yuyan.imemodule.prefs.behavior.KeyboardOneHandedMod
 import com.yuyan.imemodule.prefs.behavior.PopupMenuMode
 import com.yuyan.imemodule.prefs.behavior.SkbMenuMode
+import com.yuyan.imemodule.service.CandidateActionKind
 import com.yuyan.imemodule.service.DictDecoder
 import com.yuyan.imemodule.service.ImeService
 import com.yuyan.imemodule.service.InputDispatcher
@@ -1140,12 +1141,13 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
     private fun responseKeyEventInner(sKey: SoftKey) {
         val keyCode = sKey.code
         // 【筛选方式=笔画】候选词模式下符号/标点区被 5 个笔画筛选键占住。
-        // 退格优先逐笔回退笔画筛选（每按一次只退一笔），笔画退完后再走正常分支逐键删拼音；
-        // 绝不能一次性清空整串编码，也不能顺手删掉正文里的字。
+        // 退格第一次按下即取消整个首笔画筛选、恢复标点条，不动拼音与正文；
+        // 之后再按退格才走正常分支逐键删拼音/删正文。
         // 放在统一入口拦截（而不是只改 processInput），因为英文态、按键捕获态
         // 也有各自的 deleteSurroundingText 分支。
         if (keyCode == KeyEvent.KEYCODE_DEL && DictDecoder.popStrokeFilter()) {
             updateCandidate()
+            (KeyboardManager.instance.currentContainer as? InputBaseContainer)?.updateSymbolListView()
             return
         }
         if (keyCode == KeyEvent.KEYCODE_SPACE || sKey.label == "cn" || sKey.label == "En" || sKey.labelSmall == "cn" || sKey.labelSmall == "En") {
@@ -1155,7 +1157,8 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
         }
         if(sKey.isUserDefKey)processUserDefKey(keyCode, sKey.keyLabel)
         else if(sKey.isUniStrKey){
-            if (!DictDecoder.isAssociate && !DictDecoder.isCandidatesEmpty && DictDecoder.composingStrForDisplay.isNotBlank()) chooseAndUpdate()
+            if (DictDecoder.isEnglishDirectMode) finishEnglishDirectWord()
+            else if (!DictDecoder.isAssociate && !DictDecoder.isCandidatesEmpty && DictDecoder.composingStrForDisplay.isNotBlank()) chooseAndUpdate()
             clearStaleAssociationIfNeeded()
             sKey.label.takeIf(String::isNotEmpty)?.let {
                 if (SymbolPreset.containsKey(it)) commitPairSymbol(it) else commitText(it)
@@ -1193,13 +1196,12 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
             return true
         }
         InputModeSwitcher.resetCharCase()
-        val englishCellDisable = InputModeSwitcher.isEnglish && !appPrefs.input.abcSearchEnglishCell.getValue()
         return when {
-            englishCellDisable -> processEnglishKey(event)
-            InputModeSwitcher.isEnglish || InputModeSwitcher.isChinese -> processInput(event)
+            // 英文输入：字母直接写入正文，候选栏只做单词补全提示
+            InputModeSwitcher.isEnglish -> processEnglishDirectKey(event)
+            InputModeSwitcher.isChinese -> processInput(event)
             else -> processEnglishKey(event)
         }
-//        return if(appPrefs.input.abcSearchEnglishCell.getValue() || InputModeSwitcherManager.isChinese)processInput(event) else processEnglishKey(event)
     }
 
     @Suppress("SameReturnValue")
@@ -1291,6 +1293,73 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
         return true
     }
 
+    /** 英文直输：取光标前连续的 ASCII 字母作为补全前缀 */
+    private fun currentEnglishPrefix(): String {
+        val before = service.getTextBeforeCursor(64)
+        val sb = StringBuilder()
+        for (i in before.length - 1 downTo 0) {
+            val ch = before[i]
+            if (ch in 'a'..'z' || ch in 'A'..'Z') sb.append(ch) else break
+        }
+        return sb.reverse().toString()
+    }
+
+    /** 英文单词结束（空格/回车/标点/切布局）：自动学习刚打完的词并清掉补全候选 */
+    private fun finishEnglishDirectWord() {
+        // @ 之后的邮箱域名候选要保留，不能当普通补全候选清掉
+        if (DictDecoder.isEmailSuggesting) return
+        learnEnglishWordBeforeSeparator()
+        DictDecoder.clearEnglishDirectCandidates()
+        updateCandidateBar()
+    }
+
+    /**
+     * 英文直输模式：字母即时写入正文，候选栏只提示可能的完整单词；
+     * 点选候选时用所选单词替换光标前这段字母，不再让全部输入滞留在候选栏。
+     */
+    private fun processEnglishDirectKey(event: KeyEvent): Boolean {
+        val keyCode = event.keyCode
+        val keyChar = event.getEffectiveUnicodeChar()
+        val label = keyChar.toChar().toString()
+        return when {
+            keyCode == KeyEvent.KEYCODE_DEL -> {
+                service.getTextBeforeCursor(1).takeIf { it.isNotEmpty() }?.let { textBeforeCursors.push(it) }
+                isInternalOperation = true
+                service.deleteSurroundingText(1, 0)
+                DictDecoder.updateEnglishDirectCandidates(currentEnglishPrefix())
+                updateCandidateBar()
+                true
+            }
+            keyCode in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z -> {
+                textBeforeCursors.clear()
+                commitText(label)
+                DictDecoder.updateEnglishDirectCandidates(currentEnglishPrefix())
+                updateCandidateBar()
+                true
+            }
+            keyCode == KeyEvent.KEYCODE_0 -> {
+                // 0 键在数字选词快捷键里有特殊语义，英文直输态按普通数字上屏
+                finishEnglishDirectWord()
+                commitText("0")
+                true
+            }
+            else -> {
+                finishEnglishDirectWord()
+                when {
+                    keyCode != 0 -> {
+                        sendKeyEvent(keyCode)
+                        true
+                    }
+                    label.isNotEmpty() -> {
+                        if (SymbolPreset.containsKey(label)) commitPairSymbol(label) else commitText(label)
+                        true
+                    }
+                    else -> false
+                }
+            }
+        }
+    }
+
     private fun processEnglishKey(event: KeyEvent): Boolean {
         val keyCode = event.keyCode
         val keyChar = event.getEffectiveUnicodeChar()
@@ -1362,6 +1431,12 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
     private fun processFunctionKey(event: KeyEvent) {
         when (val keyCode = event.keyCode) {
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_SPACE -> {
+                if (DictDecoder.isEnglishDirectMode) {
+                    // 英文直输：空格永远上屏空格，不触发候选词上屏
+                    finishEnglishDirectWord()
+                    sendKeyEvent(keyCode)
+                    return
+                }
                 learnEnglishWordBeforeSeparator()
                 if (DictDecoder.isCandidatesEmpty) {
                     sendKeyEvent(keyCode)
@@ -1372,6 +1447,12 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
             }
             KeyEvent.KEYCODE_CLEAR -> resetToIdleState()
             KeyEvent.KEYCODE_ENTER -> {
+                if (DictDecoder.isEnglishDirectMode) {
+                    finishEnglishDirectWord()
+                    sendKeyEvent(keyCode)
+                    resetToIdleState()
+                    return
+                }
                 learnEnglishWordBeforeSeparator()
                 if (!DictDecoder.isAssociate && DictDecoder.composingStrForDisplay.isNotBlank()) {
                     commitDecInfoText(DictDecoder.composingStrForCommit)
@@ -1394,6 +1475,9 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
             keyCode == InputModeSwitcher.USER_KEYCODE_CURSOR_DIRECTION -> {
                 resetToIdleState()
                 return
+            }
+            DictDecoder.isEnglishDirectMode -> {
+                finishEnglishDirectWord()
             }
             !DictDecoder.isAssociate && !DictDecoder.isCandidatesEmpty && DictDecoder.composingStrForDisplay.isNotBlank() -> {
                 if (InputModeSwitcher.isChinese || InputModeSwitcher.isEnglish) chooseAndUpdate()
@@ -1468,8 +1552,9 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
         return when {
             keyCode == KeyEvent.KEYCODE_DEL -> {
                 if (DictDecoder.popStrokeFilter()) {
-                    // 笔画筛选激活：退格优先逐笔回退，每按一次只退一笔，不动拼音与正文
+                    // 笔画筛选激活：退格第一次只取消筛选、恢复标点，不动拼音与正文
                     updateCandidate()
+                    (KeyboardManager.instance.currentContainer as? InputBaseContainer)?.updateSymbolListView()
                 } else if (!InputDispatcher.isFinish) {
                     // 无笔画筛选时逐键删除拼音编码（14 键退一个键码、其他布局退一个编码字符）
                     InputDispatcher.deleteAction()
@@ -1534,45 +1619,63 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
     }
 
     fun chooseAndUpdate(candId: Int = mSkbCandidatesBarView.getActiveCandNo()) {
-        // 中英混输：9 键 / 乱序 17 键点英文候选，整串编码都给这个单词，直接上屏
-        DictDecoder.takeEnglishCandidate(candId)?.let { word ->
-            commitText(word)
-            service.finishComposingText()
-            resetToIdleState()
-            return
-        }
-        // 邮箱联想：点选即补齐域名，不追加英文模式的尾随空格
-        DictDecoder.takeEmailCandidate(candId)?.let { domain ->
-            service.commitText(domain)
-            service.finishComposingText()
-            resetToIdleState()
-            return
-        }
-        val candidate = DictDecoder.getCandidate(candId)
-        if (candidate?.comment == "📋") {
-            commitDecInfoText(candidate.text)
-            resetToIdleState()
-        } else {
-            val choice = DictDecoder.chooseDecodingCandidate(candId)
-            if (choice.isNotEmpty()) {
-                commitDecInfoText(choice)
+        val action = DictDecoder.resolveCandidateAction(candId) ?: return
+        when (action.kind) {
+            // 中英混输：9 键 / 乱序 17 键点英文候选，整串编码都给这个单词，直接上屏
+            CandidateActionKind.ENGLISH -> {
+                val word = DictDecoder.takeEnglishCandidate(action) ?: return
+                commitText(word)
+                service.finishComposingText()
+                resetToIdleState()
             }
-            if (DictDecoder.isCandidatesEmpty || DictDecoder.isAssociate) {
-                KeyboardManager.instance.switchKeyboard()
-                (KeyboardManager.instance.currentContainer as? InputBaseContainer)?.updateSymbolListView()
-                if (DictDecoder.isCandidatesEmpty) {
-                    resetToIdleState()
+            // 英文直输补全：字母已在正文，用所选单词替换光标前这段字母（保留句首大写）
+            CandidateActionKind.ENGLISH_DIRECT -> {
+                val typed = service.getTextBeforeCursor(action.replaceLength)
+                val (replaceLength, word) = DictDecoder.takeEnglishDirectCandidate(action) ?: return
+                val formatted = if (typed.firstOrNull()?.isUpperCase() == true) {
+                    word.replaceFirstChar { it.uppercaseChar() }
+                } else {
+                    word
                 }
-            } else {
-                (KeyboardManager.instance.currentContainer as? InputBaseContainer)?.updateSymbolListView()
-                if (InputModeSwitcher.isEnglish) {
-                    setComposingText(DictDecoder.composingStrForCommit)
-                } else if (appPrefs.keyboardSetting.composingDisplayMode.getValue() == com.yuyan.imemodule.prefs.behavior.ComposingDisplayMode.INPUT_BOX) {
-                    val remaining = DictDecoder.uncommittedComposition
-                    if (remaining.isNotBlank()) {
-                        setComposingText(remaining)
-                    } else {
-                        setComposingText("")
+                if (replaceLength > 0) service.deleteSurroundingText(beforeLength = replaceLength, afterLength = 0)
+                service.commitText(formatted)
+                service.finishComposingText()
+                updateCandidateBar()
+                return
+            }
+            // 邮箱联想：点选即补齐域名，不追加英文模式的尾随空格
+            CandidateActionKind.EMAIL -> {
+                val domain = DictDecoder.takeEmailCandidate(action) ?: return
+                service.commitText(domain)
+                service.finishComposingText()
+                resetToIdleState()
+            }
+            CandidateActionKind.DIRECT_TEXT -> {
+                commitDecInfoText(action.text)
+                resetToIdleState()
+            }
+            CandidateActionKind.RIME, CandidateActionKind.ASSOCIATE -> {
+                val choice = DictDecoder.chooseDecodingCandidate(action)
+                if (choice.isNotEmpty()) {
+                    commitDecInfoText(choice)
+                }
+                if (DictDecoder.isCandidatesEmpty || DictDecoder.isAssociate) {
+                    KeyboardManager.instance.switchKeyboard()
+                    (KeyboardManager.instance.currentContainer as? InputBaseContainer)?.updateSymbolListView()
+                    if (DictDecoder.isCandidatesEmpty) {
+                        resetToIdleState()
+                    }
+                } else {
+                    (KeyboardManager.instance.currentContainer as? InputBaseContainer)?.updateSymbolListView()
+                    if (InputModeSwitcher.isEnglish) {
+                        setComposingText(DictDecoder.composingStrForCommit)
+                    } else if (appPrefs.keyboardSetting.composingDisplayMode.getValue() == com.yuyan.imemodule.prefs.behavior.ComposingDisplayMode.INPUT_BOX) {
+                        val remaining = DictDecoder.uncommittedComposition
+                        if (remaining.isNotBlank()) {
+                            setComposingText(remaining)
+                        } else {
+                            setComposingText("")
+                        }
                     }
                 }
             }
@@ -1597,7 +1700,8 @@ class InputView(context: Context, private val service: ImeService) : IKeyboardVi
         // INPUT_BOX 模式下要把编码从输入框里清掉，但必须确认「确实处在编码中」才发空 composing：
         // AOSP BaseInputConnection.setComposingText("") 在没有 composing span 时会把当前选区当成
         // 替换区间，长按选中的文字会被直接删掉，系统选择菜单（FloatingActionMode）也随之关闭。
-        val wasComposing = !InputDispatcher.isFinish || DictDecoder.composingStrForDisplay.isNotBlank()
+        val wasComposing = (!InputDispatcher.isFinish || DictDecoder.composingStrForDisplay.isNotBlank()) &&
+            !DictDecoder.isEnglishDirectMode
         cancelAssociation()
         mClipboardSuggestionDismissRunnable?.let { handler.removeCallbacks(it) }
         DictDecoder.reset()

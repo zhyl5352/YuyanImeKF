@@ -494,12 +494,14 @@ class KeyboardLoaderUtil private constructor() {
             }
         }
         // 14 键拼音单独一套底栏：符号 / 中英 / 空格 / 123 / 回车
+        // 中英切换键加宽到 0.150（原 0.100 的 1.5 倍），让出的 0.050 全部从最右侧回车键扣除：
+        // 回车视觉宽度与触控响应同步由 0.250 缩到 0.200，减少底栏右缘误触发送。
         if (skbValue == InputModeSwitcher.MASK_SKB_LAYOUT_14KEY) {
             t9Keys[0].apply { mLeftF = 0.005f; widthF = 0.140f }     // 符号
-            t9Keys[1].apply { mLeftF = 0.145f; widthF = 0.100f }     // 中/英 切换
-            t9Keys[2].apply { mLeftF = 0.245f; widthF = 0.355f }     // 空格
-            t9Keys[3].apply { mLeftF = 0.600f; widthF = 0.145f }     // 123
-            softKeyToggle.apply { mLeftF = 0.745f; widthF = 0.250f } // 回车
+            t9Keys[1].apply { mLeftF = 0.145f; widthF = 0.150f }     // 中/英 切换（1.5 倍宽）
+            t9Keys[2].apply { mLeftF = 0.295f; widthF = 0.355f }     // 空格
+            t9Keys[3].apply { mLeftF = 0.650f; widthF = 0.145f }     // 123
+            softKeyToggle.apply { mLeftF = 0.795f; widthF = 0.200f } // 回车（响应缩小）
             keyBeans.addAll(t9Keys)
             keyBeans.add(softKeyToggle)
             return keyBeans

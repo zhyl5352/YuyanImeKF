@@ -247,13 +247,14 @@ class CandidatesContainer(context: Context, inputView: InputView) : BaseContaine
     //更新左侧拼音/笔画选择显示
     private fun updatePrefixsView() {
         val isStrokeFilterEnabled = AppPrefs.getInstance().keyboardSetting.filterMode.getValue() == com.yuyan.imemodule.prefs.behavior.FilterMode.STROKE
-        val hasRimePrefixs = if (isStrokeFilterEnabled) (!DictDecoder.isCandidatesEmpty || DictDecoder.activeStrokeFilter != 0) else DictDecoder.prefixs.isNotEmpty()
-        val isPrefixs = hasRimePrefixs || DictDecoder.activeStrokeFilter != 0
+        val showStrokeBar = isStrokeFilterEnabled && DictDecoder.shouldShowStrokeBar
+        val hasRimePrefixs = if (isStrokeFilterEnabled) showStrokeBar else DictDecoder.prefixs.isNotEmpty()
+        val isPrefixs = hasRimePrefixs || showStrokeBar
 
         val prefixs: Array<String>
         val selectedIdx: Int
 
-        if (hasRimePrefixs && isStrokeFilterEnabled) {
+        if (showStrokeBar) {
             prefixs = com.yuyan.imemodule.service.CharFirstStrokeMap.STROKE_LABELS
             selectedIdx = if (DictDecoder.activeStrokeFilter > 0) DictDecoder.activeStrokeFilter - 1 else -1
         } else if (hasRimePrefixs) {
@@ -268,7 +269,7 @@ class CandidatesContainer(context: Context, inputView: InputView) : BaseContaine
         }
 
         mRVLeftPrefix.setOnItemClickListener { _: View?, position: Int ->
-            if (hasRimePrefixs && isStrokeFilterEnabled) {
+            if (showStrokeBar) {
                 if (position in com.yuyan.imemodule.service.CharFirstStrokeMap.STROKE_CODES.indices) {
                     DevicesUtils.tryPlayKeyDown()
                     DevicesUtils.tryVibrate(this)

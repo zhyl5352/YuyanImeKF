@@ -15,6 +15,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -50,6 +51,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuyan.imemodule.R
@@ -127,19 +130,31 @@ fun VoiceKeyboardLayout(
                             recognitionState == RecognitionState.LISTENING || 
                             recognitionState == RecognitionState.PROCESSING
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(Color.Transparent)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.SpaceEvenly,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
+    // 两行功能区按当前键盘可用高度等比压缩/放大，避免高度调低时固定 64dp 行高溢出或留白失衡
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val totalHeight = if (maxHeight == Dp.Infinity || maxHeight <= 0.dp) 160.dp else maxHeight
+        val verticalPadding = (totalHeight * 0.04f).coerceIn(2.dp, 10.dp)
+        val rowGap = (totalHeight * 0.03f).coerceIn(2.dp, 10.dp)
+        val rowHeight = ((totalHeight - verticalPadding * 2f - rowGap) / 2f).coerceAtLeast(36.dp)
+        val sideKeySize = (rowHeight - 4.dp).coerceIn(32.dp, 54.dp)
+        val cornerRadius = (rowHeight / 2f).coerceIn(16.dp, 32.dp)
+        val mainFontSize = (rowHeight.value * 0.28f * density.fontScale).coerceIn(13f, 18f).sp
+        val deleteIconSize = (sideKeySize * 0.42f).coerceIn(16.dp, 24.dp)
+        val sendIconSize = (sideKeySize * 0.44f).coerceIn(16.dp, 26.dp)
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Transparent)
+                .padding(horizontal = 16.dp, vertical = verticalPadding),
+            verticalArrangement = Arrangement.spacedBy(rowGap),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
         // 第一行（上）：上矩形框（1号框：非输入空白，输入展示彩色波形） + 右上角 Backspace 删除键
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(64.dp),
+                .height(rowHeight),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -148,7 +163,7 @@ fun VoiceKeyboardLayout(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .clip(RoundedCornerShape(32.dp))
+                    .clip(RoundedCornerShape(cornerRadius))
                     .background(keyBackgroundColor)
                     .pointerInput(Unit) {
                         detectHorizontalDragGestures(
@@ -185,6 +200,7 @@ fun VoiceKeyboardLayout(
                         baseColor = keyTextColor,
                         highlightColor = normalAccentBgColor,
                         fontFamily = fontFamily,
+                        fontSize = mainFontSize,
                         english = AppPrefs.getInstance().internal.functionKeyEnglishEnable.getValue()
                     )
                 }
@@ -193,7 +209,7 @@ fun VoiceKeyboardLayout(
             // 右上：退格删除按键（对齐中文9键：点击响/震一次，长按静音连发删除、上滑清空）
             Box(
                 modifier = Modifier
-                    .size(54.dp)
+                    .size(sideKeySize)
                     .clip(CircleShape)
                     .background(if (isDeletePressed || leftActive) activePressedBgColor else specialKeyBackgroundColor)
                     .pointerInput(Unit) {
@@ -238,7 +254,7 @@ fun VoiceKeyboardLayout(
                     painter = painterResource(id = R.drawable.ic_backspace),
                     contentDescription = "删除",
                     tint = if (isDeletePressed || leftActive) Color.White else keyTextColor,
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(deleteIconSize)
                 )
             }
         }
@@ -247,7 +263,7 @@ fun VoiceKeyboardLayout(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(64.dp),
+                .height(rowHeight),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -260,7 +276,7 @@ fun VoiceKeyboardLayout(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .clip(RoundedCornerShape(32.dp))
+                    .clip(RoundedCornerShape(cornerRadius))
                     .background(voiceBtnBg)
                     .pointerInput(Unit) {
                         awaitEachGesture {
@@ -279,7 +295,7 @@ fun VoiceKeyboardLayout(
                 Text(
                     text = voiceBtnText,
                     color = Color.White,
-                    fontSize = 18.sp,
+                    fontSize = mainFontSize,
                     fontWeight = FontWeight.Bold,
                     fontFamily = fontFamily,
                     textAlign = TextAlign.Center
@@ -289,7 +305,7 @@ fun VoiceKeyboardLayout(
             // 右下：消息发送按键（精美矢量向上箭头图标）
             Box(
                 modifier = Modifier
-                    .size(54.dp)
+                    .size(sideKeySize)
                     .clip(CircleShape)
                     .background(if (rightActive) activePressedBgColor else specialKeyBackgroundColor)
                     .clickable { onSendClick() },
@@ -299,9 +315,10 @@ fun VoiceKeyboardLayout(
                     painter = painterResource(id = R.drawable.ic_send_arrow),
                     contentDescription = "发送",
                     tint = if (rightActive) Color.White else keyTextColor,
-                    modifier = Modifier.size(24.dp)
+                    modifier = Modifier.size(sendIconSize)
                 )
             }
+        }
         }
     }
 }
@@ -396,6 +413,7 @@ private fun CursorHintSweep(
     baseColor: Color,
     highlightColor: Color,
     fontFamily: FontFamily,
+    fontSize: TextUnit,
     english: Boolean
 ) {
     val transition = rememberInfiniteTransition(label = "cursorHintSweep")
@@ -419,7 +437,7 @@ private fun CursorHintSweep(
         text = if (english) "Slide to Move Cursor" else "滑动移动光标",
         style = TextStyle(
             brush = brush,
-            fontSize = 18.sp,
+            fontSize = fontSize,
             fontWeight = FontWeight.Bold,
             fontFamily = fontFamily,
             textAlign = TextAlign.Center

@@ -37,7 +37,8 @@ enum class SkbMenuMode {
     LockClipBoard,
     TextEdit,
     VoiceInput,
-    SwitchIME;
+    SwitchIME,
+    Tab;
 
     companion object : ManagedPreference.StringLikeCodec<SkbMenuMode> {
         override fun decode(raw: String): SkbMenuMode =

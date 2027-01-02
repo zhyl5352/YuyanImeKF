@@ -7,6 +7,10 @@ import androidx.annotation.StringRes
 import androidx.navigation.fragment.findNavController
 import androidx.preference.PreferenceGroup
 import com.yuyan.imemodule.R
+import com.yuyan.imemodule.ui.activity.SettingsMainAction
+import com.yuyan.imemodule.ui.activity.SettingsMainEntries
+import com.yuyan.imemodule.ui.activity.SettingsMainItem
+import com.yuyan.imemodule.ui.activity.SettingsNavigator
 import com.yuyan.imemodule.utils.InputMethodUtil
 import com.yuyan.imemodule.utils.TestInputBoxPreference
 import com.yuyan.imemodule.utils.addCategory
@@ -17,9 +21,15 @@ class ImeSettingsFragment : CsPreferenceFragment() {
 
     /** 竖屏在同一个导航里跳转；横屏双栏交给右栏打开 */
     private fun goTo(@IdRes destination: Int) {
-        if (com.yuyan.imemodule.ui.activity.SettingsNavigator.navigateToDetail(destination)) return
+        if (SettingsNavigator.navigateToDetail(destination)) return
         findNavController().navigate(destination)
     }
+
+    private fun titleOf(item: SettingsMainItem): String =
+        item.titleStr ?: item.titleRes?.let { getString(it) } ?: ""
+
+    private fun summaryOf(item: SettingsMainItem): String? =
+        item.summaryStr ?: item.summaryRes?.let { getString(it) }
 
     private fun PreferenceGroup.addDestinationPreference(
         @StringRes title: Int,
@@ -49,107 +59,43 @@ class ImeSettingsFragment : CsPreferenceFragment() {
 
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         preferenceScreen = preferenceManager.createPreferenceScreen(requireContext()).apply {
-            // 1. 输入法
-            addCategory(R.string.input_methods) {
-                isIconSpaceReserved = false
-
-                addPreference(
-                    R.string.enable_ime,
-                    "在系统设置中启用语燕输入法",
-                    R.drawable.ic_menu_language,
-                ) {
-                    InputMethodUtil.startSettingsActivity(requireContext())
+            SettingsMainEntries.groups.forEach { group ->
+                val categoryTitle = group.titleStr
+                val categoryTitleRes = group.titleRes
+                if (categoryTitle != null) {
+                    addCategory(categoryTitle) { buildGroup(group) }
+                } else if (categoryTitleRes != null) {
+                    addCategory(categoryTitleRes) { buildGroup(group) }
+                } else {
+                    addCategory("") { buildGroup(group) }
                 }
-                addPreference(
-                    "选择输入法",
-                    "将语燕输入法设为当前输入法",
-                    R.drawable.ic_menu_keyboard_switcher,
-                ) {
-                    InputMethodUtil.showPicker()
-                }
-                addPreference(TestInputBoxPreference(requireContext()))
-            }
-
-            // 2. 外观与交互
-            addCategory(R.string.keyboard) {
-                isIconSpaceReserved = false
-
-                addDestinationPreference(
-                    R.string.theme,
-                    "皮肤壁纸、按键配色与外观定制",
-                    R.drawable.ic_menu_theme,
-                    R.id.themeFragment,
-                )
-                addDestinationPreference(
-                    R.string.keyboard_feedback,
-                    "按键音效、振动反馈与键缝光效",
-                    R.drawable.ic_menu_touch,
-                    R.id.keyboardFeedbackFragment,
-                )
-                addDestinationPreference(
-                    R.string.setting_ime_keyboard,
-                    "键盘布局、按键高度与划动设置",
-                    R.drawable.ic_menu_keyboard,
-                    R.id.keyboardSettingFragment,
-                )
-                addDestinationPreference(
-                    "按键客制化",
-                    "单个按键上滑符号、手势与外观独立定制",
-                    R.drawable.ic_menu_custom,
-                    R.id.keyCustomizationFragment,
-                )
-            }
-
-            // 3. 方案与数据 (新设大分类)
-            addCategory("方案与数据") {
-                isIconSpaceReserved = false
-
-                addDestinationPreference(
-                    R.string.setting_ime_input,
-                    "拼音、双拼方案与出词习惯",
-                    R.drawable.ic_menu_setting,
-                    R.id.inputSettingsFragment,
-                )
-                addDestinationPreference(
-                    "语音转文字",
-                    "离线语音识别引擎与模型设置",
-                    R.drawable.ic_menu_voice,
-                    R.id.voiceSettingsFragment,
-                )
-                addDestinationPreference(
-                    R.string.clipboard,
-                    "剪切板历史与常用语",
-                    R.drawable.ic_menu_clipboard,
-                    R.id.clipboardSettingsFragment,
-                )
-                addDestinationPreference(
-                    "用户词库",
-                    "扩展词库导入与常用语设置",
-                    R.drawable.ic_menu_phrases,
-                    R.id.dictSettingsFragment,
-                )
-
-                // 数据与隐私：点击进入独立页面（备份导入导出 + 隐私模式）
-                addDestinationPreference(
-                    R.string.data_privacy,
-                    getString(R.string.data_privacy_summary),
-                    R.drawable.ic_menu_privacy,
-                    R.id.dataPrivacyFragment,
-                )
-            }
-
-            // 4. 关于 (独立白色圆角矩形卡片，带 18dp 分栏间距)
-            addCategory("") {
-                isIconSpaceReserved = false
-
-                addDestinationPreference(
-                    R.string.about,
-                    "版本信息、开源协议与团队",
-                    R.drawable.ic_menu_feedback,
-                    R.id.aboutFragment,
-                )
             }
             com.yuyan.imemodule.utils.CardPreferenceStyler.stylePreferenceScreen(this)
+        }
+    }
+
+    private fun PreferenceGroup.buildGroup(group: com.yuyan.imemodule.ui.activity.SettingsMainGroup) {
+        isIconSpaceReserved = false
+        group.items.forEach { item ->
+            val title = titleOf(item)
+            val summary = summaryOf(item)
+            when (item.action) {
+                SettingsMainAction.TEST_INPUT_BOX -> addPreference(TestInputBoxPreference(requireContext()))
+                SettingsMainAction.ENABLE_IME -> addPreference(
+                    title,
+                    summary = summary,
+                    icon = item.iconRes,
+                ) { InputMethodUtil.startSettingsActivity(requireContext()) }
+                SettingsMainAction.PICK_IME -> addPreference(
+                    title,
+                    summary = summary,
+                    icon = item.iconRes,
+                ) { InputMethodUtil.showPicker() }
+                null -> {
+                    val destination = item.destinationId ?: return@forEach
+                    addDestinationPreference(title, summary, item.iconRes, destination)
+                }
+            }
         }
     }
 }

@@ -17,6 +17,15 @@ object SkbMenuOrderManager {
     private const val BAR_MENU = 1
     private const val SETTING_MENU = 0
 
+    /** 数据库为空时的默认工具栏顺序：Tab 固定第一位 */
+    private val DEFAULT_BAR_MENU_ORDER = listOf(
+        SkbMenuMode.Tab,
+        SkbMenuMode.SwitchKeyboard,
+        SkbMenuMode.Emojicon,
+        SkbMenuMode.ClipBoard,
+        SkbMenuMode.VoiceInput,
+    )
+
     @Volatile
     private var barMenuCache: MutableList<SkbFunItem>? = null
 
@@ -34,7 +43,7 @@ object SkbMenuOrderManager {
             }
         }
         if (items.isEmpty()) {
-            items.addAll(menuSkbFunsPreset.values)
+            items.addAll(DEFAULT_BAR_MENU_ORDER.mapNotNull { menuSkbFunsPreset[it] })
         }
         return items
     }
@@ -60,6 +69,33 @@ object SkbMenuOrderManager {
                 current.add(insertAt, item)
                 barMenuCache = current.toMutableList()
                 writeBarOrder(current.map { it.skbMenuMode })
+            }
+            pref.setValue(true)
+        }
+    }
+
+    /**
+     * 老用户升级时把「Tab」补到工具栏第一位置，同时补上功能菜单里的 Tab 条目，
+     * 让定制工具栏面板能显示/重新添加它（只补一次，用户手动移除后不会再被加回来）。
+     * 新装用户由数据库预置直接带上，这里不会改动任何顺序。
+     */
+    fun ensureDefaultTabBarMenu() {
+        runCatching {
+            val pref = AppPrefs.getInstance().internal.barMenuTabDefaultApplied
+            if (pref.getValue()) return
+            val tabItem = menuSkbFunsPreset[SkbMenuMode.Tab] ?: return
+            val current = barMenuCache?.toMutableList() ?: loadBarMenus()
+            val ordered = current.filterNot { it.skbMenuMode == SkbMenuMode.Tab }.toMutableList().apply {
+                add(0, tabItem)
+            }
+            if (ordered != current) {
+                barMenuCache = ordered.toMutableList()
+                writeBarOrder(ordered.map { it.skbMenuMode })
+            }
+            write { dao ->
+                if (dao.getAllMenu().none { it.name == SkbMenuMode.Tab.name }) {
+                    dao.insert(SkbFun(name = SkbMenuMode.Tab.name, isKeep = SETTING_MENU, position = dao.getAllMenu().size))
+                }
             }
             pref.setValue(true)
         }

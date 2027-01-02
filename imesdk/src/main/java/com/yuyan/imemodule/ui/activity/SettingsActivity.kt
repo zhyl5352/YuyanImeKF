@@ -1,11 +1,17 @@
 package com.yuyan.imemodule.ui.activity
 
+import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
+import android.widget.ImageButton
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -14,6 +20,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updateLayoutParams
 import androidx.fragment.app.commit
+import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.navigation.NavController
 import androidx.navigation.fragment.NavHostFragment
 import androidx.navigation.ui.AppBarConfiguration
@@ -22,6 +29,7 @@ import com.yuyan.imemodule.R
 import com.yuyan.imemodule.databinding.ActivitySettingsBinding
 import com.yuyan.imemodule.prefs.AppPrefs
 import com.yuyan.imemodule.ui.fragment.ImeSettingsFragment
+import com.yuyan.imemodule.utils.InputMethodUtil
 import splitties.dimensions.dp
 import splitties.views.topPadding
 
@@ -31,6 +39,8 @@ open class SettingsActivity : AppCompatActivity() {
     private lateinit var binding: ActivitySettingsBinding
     private var navController: NavController? = null
     private var detailController: NavController? = null
+    private lateinit var searchEntries: List<SettingsSearchEntry>
+    private lateinit var searchAdapter: SettingsSearchAdapter
 
     /** 横屏双栏：左栏设置列表，右栏子页 */
     private val isTwoPane: Boolean
@@ -53,6 +63,7 @@ open class SettingsActivity : AppCompatActivity() {
         }
         setContentView(binding.root)
         setSupportActionBar(binding.toolbar)
+        setupSearch()
 
         if (isTwoPane) {
             setupTwoPane()
@@ -96,6 +107,11 @@ open class SettingsActivity : AppCompatActivity() {
             binding.toolbar.elevation = dp(if (it) 4f else 0f)
         }
         controller.addOnDestinationChangedListener { _, dest, _ ->
+            val showSearch = dest.id == R.id.settingsFragment
+            binding.settingsSearchBar.visibility = if (showSearch) View.VISIBLE else View.GONE
+            if (!showSearch && binding.settingsSearchInput.text.isNotEmpty()) {
+                binding.settingsSearchInput.text.clear()
+            }
             when (dest.id) {
                 R.id.settingsFragment -> {
                     viewModel.enableToolbarShadow()
@@ -158,9 +174,11 @@ open class SettingsActivity : AppCompatActivity() {
         }
 
         if (!AppPrefs.getInstance().internal.privacyPolicySure.getValue()) {
+            binding.settingsSearchBar.visibility = View.GONE
             controller.navigate(R.id.privacyPolicyFragment)
             return
         }
+        binding.settingsSearchBar.visibility = View.VISIBLE
         checkAndRequestMicrophonePermission()
     }
 
@@ -205,6 +223,49 @@ open class SettingsActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
+    // ------------------------------------------------------------------ 顶部搜索
+
+    private fun setupSearch() {
+        searchEntries = runCatching { SettingsSearchIndex.build(this) }.getOrDefault(emptyList())
+        searchAdapter = SettingsSearchAdapter(::onSearchEntryClick)
+        binding.settingsSearchResults.layoutManager = LinearLayoutManager(this)
+        binding.settingsSearchResults.adapter = searchAdapter
+
+        val input: EditText = binding.settingsSearchInput
+        val clear: ImageButton = binding.settingsSearchClear
+        input.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: Editable?) {
+                val keyword = s?.toString().orEmpty()
+                clear.visibility = if (keyword.isEmpty()) View.GONE else View.VISIBLE
+                searchAdapter.submit(SettingsSearchIndex.query(searchEntries, keyword))
+                binding.settingsSearchResults.visibility =
+                    if (keyword.isBlank()) View.GONE else View.VISIBLE
+            }
+        })
+        clear.setOnClickListener { input.text.clear() }
+    }
+
+    private fun onSearchEntryClick(entry: SettingsSearchEntry) {
+        binding.settingsSearchInput.text.clear()
+        binding.settingsSearchInput.hideKeyboard()
+        when {
+            entry.action == SettingsMainAction.ENABLE_IME -> InputMethodUtil.startSettingsActivity(this)
+            entry.action == SettingsMainAction.PICK_IME -> InputMethodUtil.showPicker()
+            entry.destinationId != null -> {
+                SettingsNavigator.pendingHighlightKey = entry.prefKey
+                if (isTwoPane) SettingsNavigator.navigateToDetail(entry.destinationId)
+                else navController?.navigate(entry.destinationId)
+            }
+        }
+    }
+
+    private fun View.hideKeyboard() {
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager ?: return
+        imm.hideSoftInputFromWindow(windowToken, 0)
+    }
+
     private fun checkAndRequestMicrophonePermission() {
         val permission = com.hjq.permissions.Permission.RECORD_AUDIO
         if (!com.hjq.permissions.XXPermissions.isGranted(this, permission)) {
@@ -224,6 +285,7 @@ open class SettingsActivity : AppCompatActivity() {
                     controller.popBackStack(controller.graph.startDestinationId, false)
                 }
                 AppPrefs.getInstance().internal.privacyPolicySure.setValue(true)
+                if (isTwoPane) binding.settingsSearchBar.visibility = View.VISIBLE
                 checkAndRequestMicrophonePermission()
             }
             R.id.privacy_policy_cancel -> {

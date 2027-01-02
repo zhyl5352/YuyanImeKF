@@ -9,6 +9,6 @@ enum class ChineseCharFilterMode {
     LEVEL_1;      // 一级字表 (常用规范汉字 3500 字)
 
     companion object : ManagedPreference.StringLikeCodec<ChineseCharFilterMode> {
-        override fun decode(raw: String) = runCatching { valueOf(raw) }.getOrDefault(ALL)
+        override fun decode(raw: String) = runCatching { valueOf(raw) }.getOrDefault(LEVEL_1)
     }
 }

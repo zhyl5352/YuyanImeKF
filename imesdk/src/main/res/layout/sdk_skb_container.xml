@@ -44,7 +44,7 @@
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
                 android:gravity="center_horizontal"
-                android:paddingTop="6dp"
+                android:paddingTop="2dp"
                 android:layout_alignParentTop="true">
 
                 <!-- 候选词工具栏 (通栏全宽度匹配，候选词与工具栏图标完整延伸) -->

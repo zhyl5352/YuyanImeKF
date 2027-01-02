@@ -214,19 +214,20 @@ open class T9TextContainer(context: Context?, inputView: InputView, skbValue: In
         // 数字键盘用来打数字与算式（如 1+1 联想出 =2），不需要笔画筛选，左侧栏固定显示符号
         val isNumberLayout = mSkbValue == InputModeSwitcher.MASK_SKB_LAYOUT_NUMBER
         val isStrokeFilterEnabled = !isNumberLayout && isStrokeFilterEnabled()
-        val hasRimePrefixs = if (isNumberLayout) false else if (isStrokeFilterEnabled) (!DictDecoder.isCandidatesEmpty || DictDecoder.activeStrokeFilter != 0) else DictDecoder.prefixs.isNotEmpty()
+        val showStrokeBar = isStrokeFilterEnabled && DictDecoder.shouldShowStrokeBar
+        val hasRimePrefixs = if (isNumberLayout) false else if (isStrokeFilterEnabled) showStrokeBar else DictDecoder.prefixs.isNotEmpty()
         val isLx17 = mSkbValue == InputModeSwitcher.MASK_SKB_LAYOUT_LX17
         val prefixMode = AppPrefs.getInstance().keyboardSetting.lx17PrefixMode.getValue()
         val isTopMode = isLx17 && prefixMode == Lx17PrefixMode.Top
 
-        val isPrefixs = !isNumberLayout && (hasRimePrefixs || DictDecoder.activeStrokeFilter != 0)
+        val isPrefixs = !isNumberLayout && (hasRimePrefixs || showStrokeBar)
 
         val horizontalCount = 5
 
         val prefixs: Array<String>
         val selectedIdx: Int
 
-        if (hasRimePrefixs && isStrokeFilterEnabled) {
+        if (showStrokeBar) {
             prefixs = com.yuyan.imemodule.service.CharFirstStrokeMap.STROKE_LABELS
             selectedIdx = if (DictDecoder.activeStrokeFilter > 0) DictDecoder.activeStrokeFilter - 1 else -1
         } else if (hasRimePrefixs) {
@@ -256,7 +257,7 @@ open class T9TextContainer(context: Context?, inputView: InputView, skbValue: In
         }
 
         mRVLeftPrefix.setOnItemClickListener { _: View?, position: Int ->
-            if (hasRimePrefixs && isStrokeFilterEnabled) {
+            if (showStrokeBar) {
                 if (position in com.yuyan.imemodule.service.CharFirstStrokeMap.STROKE_CODES.indices) {
                     DevicesUtils.tryPlayKeyDown()
                     DevicesUtils.tryVibrate(this)

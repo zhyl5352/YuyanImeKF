@@ -134,14 +134,15 @@ class QwertyContainer(context: Context?, inputView: InputView, skbValue: Int = 0
             return
         }
 
-        val hasCandidates = !DictDecoder.isCandidatesEmpty || DictDecoder.activeStrokeFilter != 0
+        // 笔画条只在筛选激活且拼音仍在编码态时顶替标点；候选选完或进入联想/英文即恢复标点
+        val showStrokeBar = isStrokeFilterEnabled && DictDecoder.shouldShowStrokeBar
 
         val prefixs: Array<String>
         val selectedIdx: Int
         val isPrefixsMode: Boolean
 
-        if (hasCandidates && isStrokeFilterEnabled) {
-            // 开启首笔画筛选时，只要有候选字，始终展示笔画筛选 [一, 丨, 丿, 丶, 乙]
+        if (showStrokeBar) {
+            // 首笔画筛选激活且拼音仍在编码态时，展示 [一, 丨, 丿, 丶, 乙]；退出后立即恢复标点
             prefixs = CharFirstStrokeMap.STROKE_LABELS
             selectedIdx = if (DictDecoder.activeStrokeFilter > 0) DictDecoder.activeStrokeFilter - 1 else -1
             isPrefixsMode = true
@@ -158,7 +159,7 @@ class QwertyContainer(context: Context?, inputView: InputView, skbValue: Int = 0
         }
 
         mRVLeftPrefix.setOnItemClickListener { _: View?, position: Int ->
-            if (hasCandidates && isStrokeFilterEnabled) {
+            if (showStrokeBar) {
                 if (position in CharFirstStrokeMap.STROKE_CODES.indices) {
                     DevicesUtils.tryPlayKeyDown()
                     DevicesUtils.tryVibrate(this)

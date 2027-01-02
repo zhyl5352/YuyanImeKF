@@ -102,7 +102,7 @@ class EnvironmentSingleton private constructor() {
             keyboardHeightRatio = AppPrefs.getInstance().internal.keyboardHeightRatio.getValue()
         }
         skbHeight = (screenHeightVertical * keyboardHeightRatio).toInt()
-        heightForCandidatesArea = (screenHeightVertical * candidatesHeightRatio * 1.3f).toInt().coerceAtLeast(DevicesUtils.dip2px(42f))
+        heightForCandidatesArea = (screenHeightVertical * candidatesHeightRatio * 1.22f).toInt().coerceAtLeast(DevicesUtils.dip2px(40f))
         heightForComposing = (heightForCandidatesArea * 0.35f).toInt()
         heightForCandidates = (heightForCandidatesArea * 0.65f).toInt()
         composingTextSize = DevicesUtils.px2sp((heightForComposing * 0.85f).toInt())

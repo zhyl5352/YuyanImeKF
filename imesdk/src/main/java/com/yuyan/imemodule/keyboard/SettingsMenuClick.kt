@@ -198,6 +198,9 @@ fun onSettingsMenuClick(inputView: InputView, skbMenuMode: SkbMenuMode) {
                 if(InputModeSwitcher.isTextEditSkb) InputModeSwitcher.USER_KEYCODE_RETURN
                 else InputModeSwitcher.USER_KEYCODE_TEXTEDIT)
         }
+        SkbMenuMode.Tab -> {
+            inputView.imeService.sendCombinationKeyEvents(android.view.KeyEvent.KEYCODE_TAB)
+        }
         else ->{}
     }
 }

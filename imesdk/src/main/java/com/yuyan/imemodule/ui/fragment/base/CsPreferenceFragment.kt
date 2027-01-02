@@ -13,6 +13,7 @@ import androidx.preference.EditTextPreference
 import androidx.preference.ListPreference
 import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
+import androidx.preference.PreferenceGroup
 import androidx.recyclerview.widget.RecyclerView
 import com.yuyan.imemodule.R
 import com.yuyan.imemodule.view.widget.applyNavBarInsetsBottomPadding
@@ -59,6 +60,36 @@ abstract class CsPreferenceFragment : PreferenceFragmentCompat() {
         for (i in (listView.itemDecorationCount - 1) downTo 0) {
             listView.removeItemDecorationAt(i)
         }
+        highlightPendingPreference()
+    }
+
+    /** 从设置页顶部搜索跳进来时，滚动到对应偏好项并短促闪烁提示 */
+    private fun highlightPendingPreference() {
+        val key = com.yuyan.imemodule.ui.activity.SettingsNavigator.pendingHighlightKey ?: return
+        com.yuyan.imemodule.ui.activity.SettingsNavigator.pendingHighlightKey = null
+        val screen = preferenceScreen ?: return
+        val position = screen.preferenceDescendants().indexOfFirst { it.key == key }
+        if (position < 0) return
+        listView.post {
+            listView.scrollToPosition(position)
+            listView.post {
+                listView.findViewHolderForAdapterPosition(position)?.itemView?.let { item ->
+                    item.animate().cancel()
+                    item.alpha = 0.45f
+                    item.animate().alpha(1f).setDuration(320).setStartDelay(120).start()
+                }
+            }
+        }
+    }
+
+    private fun PreferenceGroup.preferenceDescendants(): List<Preference> {
+        val out = ArrayList<Preference>()
+        for (i in 0 until preferenceCount) {
+            val pref = getPreference(i) ?: continue
+            out.add(pref)
+            if (pref is PreferenceGroup) out.addAll(pref.preferenceDescendants())
+        }
+        return out
     }
 
     @Suppress("DEPRECATION")

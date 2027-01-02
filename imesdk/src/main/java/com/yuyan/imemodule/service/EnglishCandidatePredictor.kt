@@ -136,6 +136,25 @@ object EnglishCandidatePredictor {
         return (exact + prefix).distinct()
     }
 
+    /**
+     * 英文直输模式下的单词补全：按已经直接写入正文的字母前缀查内置词表（词频顺序）。
+     * 与 [predict] 的键位串索引不同，这里查的是真实字母前缀，不包含与已输入前缀完全相同的词。
+     */
+    fun predictByPrefix(prefix: String, limit: Int): List<String> {
+        val p = prefix.trim().lowercase()
+        if (p.length < 2 || limit <= 0) return emptyList()
+        if (!ready) ensureLoading()
+        if (!ready) return emptyList()
+        val out = ArrayList<String>(limit)
+        for (word in words) {
+            if (word != p && word.startsWith(p)) {
+                out.add(word)
+                if (out.size >= limit) break
+            }
+        }
+        return out
+    }
+
     /** 设置页展示用：该词在 9 键上的键码 */
     fun t9CodeOfWord(word: String): String = t9CodeOf(word.trim().lowercase())
 

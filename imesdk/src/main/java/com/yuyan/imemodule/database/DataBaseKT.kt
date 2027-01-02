@@ -200,10 +200,11 @@ abstract class DataBaseKT : RoomDatabase() {
             runCatching {
                 if (instance.skbFunDao().getAllMenu().isEmpty()) {
                     val skbFuns = listOf(
-                        SkbFun(name = SkbMenuMode.SwitchKeyboard.name, isKeep = 1, position = 0),
-                        SkbFun(name = SkbMenuMode.Emojicon.name, isKeep = 1, position = 1),
-                        SkbFun(name = SkbMenuMode.ClipBoard.name, isKeep = 1, position = 2),
-                        SkbFun(name = SkbMenuMode.VoiceInput.name, isKeep = 1, position = 3),    //工具栏默认带语音输入
+                        SkbFun(name = SkbMenuMode.Tab.name, isKeep = 1, position = 0),           //工具栏首位默认带 Tab
+                        SkbFun(name = SkbMenuMode.SwitchKeyboard.name, isKeep = 1, position = 1),
+                        SkbFun(name = SkbMenuMode.Emojicon.name, isKeep = 1, position = 2),
+                        SkbFun(name = SkbMenuMode.ClipBoard.name, isKeep = 1, position = 3),
+                        SkbFun(name = SkbMenuMode.VoiceInput.name, isKeep = 1, position = 4),    //工具栏默认带语音输入
                         SkbFun(name = SkbMenuMode.Phrases.name, isKeep = 0, position = 0),          // 1. 常用语
                         SkbFun(name = SkbMenuMode.Settings.name, isKeep = 0, position = 1),         // 2. 设置
                         SkbFun(name = SkbMenuMode.KeyboardHeight.name, isKeep = 0, position = 2),   // 3. 键盘调节
@@ -221,16 +222,18 @@ abstract class DataBaseKT : RoomDatabase() {
                         SkbFun(name = SkbMenuMode.DarkTheme.name, isKeep = 0, position = 14),
                         SkbFun(name = SkbMenuMode.FlowerTypeface.name, isKeep = 0, position = 15),
                         SkbFun(name = SkbMenuMode.TextEdit.name, isKeep = 0, position = 16),
+                        SkbFun(name = SkbMenuMode.Tab.name, isKeep = 0, position = 17),
                     )
                     instance.skbFunDao().insertAll(skbFuns)
                 } else {
                     val currentBarMenu = instance.skbFunDao().getAllBarMenu()
                     if (currentBarMenu.isEmpty()) {
                         instance.skbFunDao().deleteAllBarMenu()
-                        instance.skbFunDao().insert(SkbFun(name = SkbMenuMode.SwitchKeyboard.name, isKeep = 1, position = 0))
-                        instance.skbFunDao().insert(SkbFun(name = SkbMenuMode.Emojicon.name, isKeep = 1, position = 1))
-                        instance.skbFunDao().insert(SkbFun(name = SkbMenuMode.ClipBoard.name, isKeep = 1, position = 2))
-                        instance.skbFunDao().insert(SkbFun(name = SkbMenuMode.VoiceInput.name, isKeep = 1, position = 3))
+                        instance.skbFunDao().insert(SkbFun(name = SkbMenuMode.Tab.name, isKeep = 1, position = 0))
+                        instance.skbFunDao().insert(SkbFun(name = SkbMenuMode.SwitchKeyboard.name, isKeep = 1, position = 1))
+                        instance.skbFunDao().insert(SkbFun(name = SkbMenuMode.Emojicon.name, isKeep = 1, position = 2))
+                        instance.skbFunDao().insert(SkbFun(name = SkbMenuMode.ClipBoard.name, isKeep = 1, position = 3))
+                        instance.skbFunDao().insert(SkbFun(name = SkbMenuMode.VoiceInput.name, isKeep = 1, position = 4))
                     }
                 }
                 com.yuyan.imemodule.manager.SkbMenuOrderManager.invalidate()

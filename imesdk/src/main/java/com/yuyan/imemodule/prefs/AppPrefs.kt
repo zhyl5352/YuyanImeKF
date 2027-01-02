@@ -57,6 +57,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
         val soundQuietEndTime = string("sound_quiet_end_time", SoundQuietHours.DEFAULT_END)     //按键音静音结束时间（默认次日07:00）
         val soundMuteUntil = long("sound_mute_until", 0L)     //临时静音的截止时间戳（毫秒），0表示未开启
         val barMenuVoiceDefaultApplied = bool("bar_menu_voice_default_applied", false)     //是否已把语音输入补进候选栏工具栏（只补一次）
+        val barMenuTabDefaultApplied = bool("bar_menu_tab_default_applied", false)         //是否已把 Tab 键补进候选栏工具栏首位（只补一次）
 
         val soundEffectStandard = string("sound_effect_standard", "默认")
         val soundEffectSpaceBar = string("sound_effect_spacebar", "默认")
@@ -178,26 +179,26 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
         val chineseCharFilterMode = segmentedList(
             R.string.chinese_char_filter_mode_title,
             "chinese_char_filter_mode_v1",
-            ChineseCharFilterMode.ALL,
+            ChineseCharFilterMode.LEVEL_1,
             ChineseCharFilterMode,
             listOf(
-                ChineseCharFilterMode.ALL,
-                ChineseCharFilterMode.LEVEL_1_2_3,
+                ChineseCharFilterMode.LEVEL_1,
                 ChineseCharFilterMode.LEVEL_1_2,
-                ChineseCharFilterMode.LEVEL_1
+                ChineseCharFilterMode.LEVEL_1_2_3,
+                ChineseCharFilterMode.ALL
             ),
             listOf(
-                R.string.chinese_char_filter_all,
-                R.string.chinese_char_filter_level_1_2_3,
+                R.string.chinese_char_filter_level_1,
                 R.string.chinese_char_filter_level_1_2,
-                R.string.chinese_char_filter_level_1
+                R.string.chinese_char_filter_level_1_2_3,
+                R.string.chinese_char_filter_all
             ),
-            // 字表说明很长（含例字），胶囊上用简称，完整说明放标题下面
+            // 字表说明很长（含例字），胶囊上用简称，完整说明放标题下面；全部字库放在最后一档
             chipLabels = listOf(
-                R.string.chinese_char_filter_all_short,
-                R.string.chinese_char_filter_level_1_2_3_short,
+                R.string.chinese_char_filter_level_1_short,
                 R.string.chinese_char_filter_level_1_2_short,
-                R.string.chinese_char_filter_level_1_short
+                R.string.chinese_char_filter_level_1_2_3_short,
+                R.string.chinese_char_filter_all_short
             ),
             detailInSummary = true
         )

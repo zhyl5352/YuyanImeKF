@@ -92,6 +92,42 @@ object RimeEngine {
     /** 14 键注入候选各自消费的键码数，与 showCandidates 平行；选中后只消费对应前缀，剩余拼音保留 */
     var candidate14KeyConsume: IntArray = IntArray(0)
 
+    /** 一段已重放拼音对应的引擎候选与用户词典标记；缓存命中即可省掉整轮 JNI 重放 */
+    private data class Replay14Entry(
+        val candidates: List<CandidateListItem>,
+        val userFlags: BooleanArray,
+    )
+
+    /** 按拼音串缓存 14 键窗口/完整路径的重放结果。LRU 淘汰，容量覆盖常规一句话的输入窗口。 */
+    private val replay14Cache = object : LinkedHashMap<String, Replay14Entry>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Replay14Entry>?): Boolean = size > 96
+    }
+
+    /** 用户词库、方案或隐私档位变化后，缓存的 isUserDictCandidate 标记不再可靠，必须清空 */
+    private fun invalidate14KeyCache() {
+        if (replay14Cache.isNotEmpty()) replay14Cache.clear()
+    }
+
+    /**
+     * 把一段拼音真正重放给引擎，返回候选；userFlags 按原规则按需采集：
+     * 完整路径只查 ≥4 字长词，窗口只查前 8 条，避免无谓 JNI。
+     */
+    private fun replay14Pinyin(pinyin: String, longWordMode: Boolean): Replay14Entry {
+        Rime.clearComposition()
+        rawTyped.setLength(0)
+        for (ch in pinyin) {
+            Rime.processKey(ch.code, 0)
+            rawTyped.append(ch)
+        }
+        val cands = Rime.getRimeContext()?.candidates?.asList() ?: emptyList()
+        val limit = if (longWordMode) cands.size else minOf(8, cands.size)
+        val flags = BooleanArray(cands.size) { i ->
+            val need = if (longWordMode) hanCount(cands[i].text) >= 4 else i < limit
+            need && runCatching { Rime.isUserDictCandidate(i) }.getOrDefault(false)
+        }
+        return Replay14Entry(if (longWordMode) cands else cands.take(limit), flags)
+    }
+
     private fun hanCount(text: String): Int =
         text.count { it.code in 0x4E00..0x9FFF || it.code in 0x3400..0x4DBF }
 
@@ -150,19 +186,19 @@ object RimeEngine {
             val fullPaths = decoder.decodeComplete(keys).take(8)
             var longHit: Triple<String, Int, List<String>>? = null // (text, hanCount, syllables)
             for (spaced in fullPaths) {
-                Rime.clearComposition()
-                rawTyped.setLength(0)
-                for (ch in spaced.replace(" ", "")) {
-                    Rime.processKey(ch.code, 0)
-                    rawTyped.append(ch)
+                // 同一串完整发音在连续按键/退格时常被重复查询，命中缓存即省掉整轮 JNI 重放
+                val pinyin = spaced.replace(" ", "")
+                val cacheKey = "f:$pinyin"
+                val entry = replay14Cache[cacheKey] ?: replay14Pinyin(pinyin, true).also {
+                    replay14Cache[cacheKey] = it
                 }
-                val cands = Rime.getRimeContext()?.candidates?.asList() ?: emptyList()
+                val cands = entry.candidates
                 val syls = spaced.split(' ')
                 for (i in cands.indices) {
                     val t = cands[i].text
                     val n = hanCount(t)
                     if (n < 4) continue
-                    if (!runCatching { Rime.isUserDictCandidate(i) }.getOrDefault(false)) continue
+                    if (entry.userFlags.getOrNull(i) != true) continue
                     if (longHit == null || n > longHit.second) longHit = Triple(t, n, syls)
                 }
             }
@@ -176,22 +212,22 @@ object RimeEngine {
         // 3) 其余为 2-3 字短词：枚举开头 1~3 音节的窗口，重放引擎取候选。
         //    2/3 音节窗口为主体（2-3 字），1 音节窗口（单字）少量垫后补齐。
         val windows = decoder.prefixWindows(3)
-        val groups = windows.mapNotNull { w ->
-            Rime.clearComposition()
-            rawTyped.setLength(0)
-            for (ch in w.pinyin) {
-                Rime.processKey(ch.code, 0)
-                rawTyped.append(ch)
+        val groups = windows.mapIndexedNotNull { index, w ->
+            val cacheKey = "p:${w.pinyin}"
+            val cached = replay14Cache[cacheKey]
+            val entry = cached ?: replay14Pinyin(w.pinyin, false).also {
+                replay14Cache[cacheKey] = it
             }
-            val cands = Rime.getRimeContext()?.candidates?.asList() ?: emptyList()
+            if (cached != null && index == windows.lastIndex) {
+                // 全部窗口都命中缓存时，引擎 composition 与 rawTyped 还停在上一次的状态；
+                // 只补放最后一个窗口，保证引擎侧状态与当前输入串一致。
+                replay14Pinyin(w.pinyin, false)
+            }
+            val cands = entry.candidates
             if (cands.isEmpty()) null else {
-                val taken = cands.take(8)
-                // isUserDictCandidate 只在当前窗口的引擎上下文里有效，必须此刻采集，
+                // isUserDictCandidate 与窗口绑定，所以在重放当下采集并随结果一起缓存，
                 // 拖到合并阶段再查会查到别的窗口的上下文
-                val flags = BooleanArray(taken.size) { i ->
-                    runCatching { Rime.isUserDictCandidate(i) }.getOrDefault(false)
-                }
-                Triple(w, taken, flags)
+                Triple(w, cands, entry.userFlags)
             }
         }
         val multi = groups.filter { it.first.syllables.size >= 2 } // 2-3 音节，主体
@@ -327,6 +363,8 @@ object RimeEngine {
                         selectedText,
                         com.yuyan.inputmethod.util.Pinyin14Decoder.currentKeys().take(consume)
                     )
+                    // 学习会改变用户词典标记，旧缓存的 isUserDictCandidate 结果作废
+                    invalidate14KeyCache()
                 }
                 com.yuyan.inputmethod.util.Pinyin14Decoder.consumePrefix(consume)
                 if (com.yuyan.inputmethod.util.Pinyin14Decoder.currentKeys().isEmpty()) {
@@ -351,6 +389,7 @@ object RimeEngine {
 
         Rime.selectCandidate(index)
         keyRecordStack.pushCandidateSelectAction()
+        invalidate14KeyCache()
         return updateCandidatesOrCommitText()
     }
 
@@ -461,6 +500,7 @@ object RimeEngine {
     fun deleteRimeUserDictCandidate(position: Int): Boolean {
         val rimeIndex = rimeCandidateIndex(position) ?: return false
         val deleted = runCatching { Rime.deleteCandidate(rimeIndex) }.getOrDefault(false)
+        invalidate14KeyCache()
         updateCandidatesOrCommitText()
         return deleted
     }
@@ -482,6 +522,7 @@ object RimeEngine {
         rawTyped.setLength(0)
         com.yuyan.inputmethod.util.Pinyin14Decoder.clearKeys()
         Rime.clearComposition()
+        invalidate14KeyCache()
         if(charCase == KeyEvent.META_SHIFT_ON) charCase = MASK_CASE_LOWER
     }
 
@@ -667,6 +708,7 @@ object RimeEngine {
     private fun syncPrivacyMode() {
         val privacy = AppPrefs.getInstance().other.privacyMode.getValue().recordsUserDict
         Rime.setYuyanPrivacyMode(privacy)
+        invalidate14KeyCache()
     }
 
 }

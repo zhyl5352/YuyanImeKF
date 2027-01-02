@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
@@ -265,6 +266,18 @@ class CandidatesBarAdapter(context: Context?) :
 
         init {
             textView.setTextColor(activeTheme.candidateTextColor)
+            // ACTION_DOWN 锁定按下瞬间看到的候选帧，抬手点击时据此解析动作，
+            // 防止按下与抬手之间候选刷新导致误上屏别的词
+            textView.setOnTouchListener { _, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        val pos = bindingAdapterPosition
+                        if (pos != RecyclerView.NO_POSITION) DictDecoder.onCandidatePress(pos)
+                    }
+                    MotionEvent.ACTION_CANCEL -> DictDecoder.onCandidateCancel()
+                }
+                false
+            }
             // 点击/长按只挂一次，别在每个按键的 bind 里新建闭包
             textView.setOnClickListener { v ->
                 val pos = bindingAdapterPosition

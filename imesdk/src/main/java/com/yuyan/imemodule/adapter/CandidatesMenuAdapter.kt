@@ -44,7 +44,7 @@ class CandidatesMenuAdapter(context: Context?) : RecyclerView.Adapter<Candidates
 
     private val inflater: LayoutInflater = LayoutInflater.from(context)
     private var mOnItemClickListener: OnRecyclerItemClickListener? = null
-    private var itemHeight: Int = (instance.heightForCandidatesArea * 0.88f).toInt().coerceAtLeast(28)
+    private var itemHeight: Int = (instance.heightForCandidatesArea * 0.94f).toInt().coerceAtLeast(28)
     private var mMenuPadding: Int = (instance.heightForCandidatesArea * 0.06f).toInt().coerceAtLeast(2)
     private var overrideTheme: Theme? = null
     var activeTheme: Theme
@@ -309,8 +309,8 @@ class CandidatesMenuAdapter(context: Context?) : RecyclerView.Adapter<Candidates
     }
 
     fun notifyChanged() {
-        val h = (instance.heightForCandidatesArea * 0.8f).toInt()
-        val p = (instance.heightForCandidatesArea * 0.05f).toInt()
+        val h = (instance.heightForCandidatesArea * 0.94f).toInt()
+        val p = (instance.heightForCandidatesArea * 0.06f).toInt()
         if (h == itemHeight && p == mMenuPadding) return
         itemHeight = h
         mMenuPadding = p
